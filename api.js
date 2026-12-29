@@ -1,5 +1,5 @@
 /* Lets the page run on GitHub Pages and talk to your Apps Script server. */
-var API_URL = 'PASTE_YOUR_WEB_APP_URL_HERE'; // ends with /exec
+var API_URL = 'https://script.google.com/macros/s/AKfycbwZjCKcnplFP4piHIyGoQC2y8BTitB3RbYe4UZ6MEha1n5AQ5G9Wkjephsh6kaYBhhX/exec'; // ends with /exec
 
 (function () {
   // Mobile screen size and tab title (Apps Script used to add these)
