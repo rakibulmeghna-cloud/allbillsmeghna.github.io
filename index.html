@@ -130,7 +130,7 @@ function showLogin() {
   var saved = {};
   try { saved = JSON.parse(localStorage.getItem('login') || '{}'); } catch (e) {}
   $('app').innerHTML = '<form class="login" id="lf"><div class="logo"><img src="' + LOGO + '" alt="Meghna"></div><h2>Factory Bill System</h2>' +
-    '<input id="lu" name="username" autocomplete="username" placeholder="User name" autocapitalize="none" required value="' + esc(saved.u || '') + '">' +
+    '<input id="lu" name="username" autocomplete="username" placeholder="User name or email" autocapitalize="none" required value="' + esc(saved.u || '') + '">' +
     '<input id="lp" name="password" type="password" autocomplete="current-password" autocapitalize="none" placeholder="Password" required value="' + esc(saved.p || '') + '">' +
     '<label class="keep"><input type="checkbox" id="show">Show password</label>' +
     '<label class="keep"><input type="checkbox" id="keep"' + (saved.u ? ' checked' : '') + '>Save my password on this computer</label><button id="go">Log in</button></form>';
@@ -590,7 +590,7 @@ function bulk() {
       if (!v.join('').trim() && !picks.length) return;
       scans[r + 1] = picks;
       function col(n) { var i = COLS.indexOf(n); return i < 0 ? '' : v[i]; }
-      var o = { row: r + 1, vendor: v[0], billNo: v[1], amount: v[2].replace(/,|৳|tk\.?|\s/gi, ''), billDate: today(), dueDate: col('dueDate'), urgent: col('urgent') === 'yes', note: col('note') };
+      var o = { row: r + 1, vendor: canonSupplier(v[0]), billNo: v[1], amount: v[2].replace(/,|৳|tk\.?|\s/gi, ''), billDate: today(), dueDate: col('dueDate'), urgent: col('urgent') === 'yes', note: col('note') };
       rows.push(o);
     });
     function show(list) {
@@ -1070,5 +1070,84 @@ render = function () {
 var innerLogin = showLogin;
 showLogin = function () { mode = 'home'; acTab = 'home'; innerLogin(); };
 if (data) render();
+</script>
+<style>.sugg{position:fixed;z-index:20;background:#fff;border:1px solid #036862;border-radius:8px;box-shadow:0 8px 20px #0003;max-height:220px;overflow:auto}
+.sugg div{padding:9px 12px;cursor:pointer}.sugg div.on,.sugg div:hover{background:#e6f4f2}</style>
+<script>
+/* Supplier suggestions: match typed words in any order, and keep one spelling per supplier */
+(function () {
+  var box = null, input = null, at = -1;
+  var FIELDS = '#v, #af_v, input[data-c="vendor"]';
+  function suppliers() {
+    var groups = {};
+    ((data && data.bills) || []).forEach(function (b) {
+      var name = String(b.vendor).trim().replace(/\s+/g, ' '), key = cleanName(name) || name.toLowerCase();
+      var g = groups[key] || (groups[key] = { key: key, total: 0, names: {} });
+      g.total++; g.names[name] = (g.names[name] || 0) + 1;
+    });
+    return Object.keys(groups).map(function (k) {
+      var g = groups[k];
+      g.name = Object.keys(g.names).sort(function (a, b) { return g.names[b] - g.names[a]; })[0];
+      return g;
+    }).sort(function (a, b) { return b.total - a.total; });
+  }
+  /* If the typed name is a known supplier written differently, use the usual spelling */
+  window.canonSupplier = function (value) {
+    var name = String(value).trim().replace(/\s+/g, ' '), key = cleanName(name) || name.toLowerCase();
+    var found = suppliers().filter(function (g) { return g.key === key; })[0];
+    return found ? found.name : name;
+  };
+  function close() { if (box) box.remove(); box = null; at = -1; }
+  function pick(name) {
+    var x = input; x.value = name; close();
+    x.dispatchEvent(new Event('input', { bubbles: true }));
+    close();
+  }
+  function open(x) {
+    close(); input = x;
+    var words = x.value.toLowerCase().split(/\s+/).filter(Boolean);
+    if (!words.length) return;
+    var list = suppliers().filter(function (g) {
+      var all = Object.keys(g.names).join(' ').toLowerCase();
+      return words.every(function (w) { return all.indexOf(w) >= 0; });
+    }).slice(0, 8);
+    if (!list.length || (list.length === 1 && list[0].name === x.value)) return;
+    var r = x.getBoundingClientRect();
+    box = document.createElement('div'); box.className = 'sugg';
+    list.forEach(function (g) {
+      var row = document.createElement('div'); row.textContent = g.name;
+      row.onmousedown = function (e) { e.preventDefault(); pick(g.name); };
+      box.appendChild(row);
+    });
+    (x.closest('dialog') || document.body).appendChild(box);
+    /* measure first, so the list lines up even when the page is zoomed */
+    box.style.left = box.style.top = '0'; box.style.width = '100px';
+    var o = box.getBoundingClientRect(), k = o.width / 100 || 1;
+    box.style.left = (r.left - o.left) / k + 'px'; box.style.top = (r.bottom + 2 - o.top) / k + 'px';
+    box.style.width = Math.max(r.width / k, 220) + 'px';
+  }
+  document.addEventListener('input', function (e) {
+    if (e.target.matches(FIELDS)) { e.target.autocomplete = 'off'; open(e.target); }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (!box) return;
+    var rows = box.children;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (at >= 0) rows[at].className = '';
+      at = e.key === 'ArrowDown' ? (at + 1) % rows.length : (at <= 0 ? rows.length : at) - 1;
+      rows[at].className = 'on'; rows[at].scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter' && at >= 0) { e.preventDefault(); pick(rows[at].textContent); }
+    else if (e.key === 'Escape') { e.preventDefault(); close(); }
+    else if (e.key === 'Tab') close();
+  }, true);
+  document.addEventListener('focusout', function (e) {
+    if (!e.target.matches || !e.target.matches(FIELDS)) return;
+    close();
+    var fixed = canonSupplier(e.target.value);
+    if (fixed !== e.target.value) { e.target.value = fixed; e.target.dispatchEvent(new Event('input', { bubbles: true })); close(); }
+  });
+  document.addEventListener('scroll', function (e) { if (box && e.target !== box) close(); }, true);
+})();
 </script>
 </body></html>
