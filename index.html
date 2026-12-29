@@ -363,7 +363,7 @@ function master() {
     rows.map(function (b) {
       function small(t) { return '<div class="muted">' + t + '</div>'; }
       return '<tr class="' + (picked[b.id] ? 'sel ' : '') + (boss && dueState(b) === 'late' ? 'late' : '') + '">' + (boss ? '<td><input type="checkbox" data-pick="' + esc(b.id) + '"' + (picked[b.id] ? ' checked' : '') + '></td>' : '') +
-        '<td><a href="#" data-open="' + esc(b.id) + '">' + esc(b.vendor) + '</a>' + small('Bill ' + esc(b.billNo) + ' \u00b7 ' + esc(b.enteredBy)) + '</td><td>' + esc(b.factory) + '</td>' +
+        '<td><a href="#" data-open="' + esc(b.id) + '">' + esc(b.vendor) + '</a>' + (isNewSupplier(b.vendor) ? ' <span class="tag soon">NEW SUPPLIER</span>' : '') + small('Bill ' + esc(b.billNo) + ' \u00b7 ' + esc(b.enteredBy)) + '</td><td>' + esc(b.factory) + '</td>' +
         (boss ? '<td class="nw"><b>' + money(b.amount) + '</b></td>' : '') + (boss ? '<td class="nw">' + esc(b.dueDate || '-') + (dueState(b) ? '<div>' + dueTag(b) + '</div>' : '') + '</td>' : '') +
         '<td><span class="tag st-' + esc(b.status) + '">' + esc(b.status) + '</span>' + (b.status === 'Paid' && b.paidAt ? small(esc(b.paidAt)) : b.status === 'Received' && b.receivedAt ? small(esc(b.receivedAt)) : '') +
         (b.payType ? small('Accounts: ' + esc(accountsLabel(b))) : '') + '</td></tr>';
@@ -906,7 +906,8 @@ var innerOwnerPage = ownerPage;
 ownerPage = function () {
   var matched = advances().reduce(function (t, x) { return t + matches(x).length; }, 0);
   var menu = menuHtml([['home', '🏠 Dashboard'], ['analytics', '📊 Analytics'], ['status', '📋 Bill Status'], ['entry', '✏️ Bill Entry'],
-    ['scans', '📎 Scan Bills'], ['advance', '💵 Advance Payments' + (matched ? ' (' + matched + ' match)' : '')], ['expense', '💰 My Expenses'], ['users', '👥 Users']], mode);
+    ['scans', '📎 Scan Bills'], ['advance', '💵 Advance Payments' + (matched ? ' (' + matched + ' match)' : '')], ['expense', '💰 My Expenses'], ['users', '👥 Users'],
+    ['suppliers', '🏭 Suppliers' + ((data.pendingSuppliers || []).length ? ' (' + data.pendingSuppliers.length + ' new)' : '')]], mode);
   if (mode === 'home') {
     tab = 'all';
     var open = advances().reduce(function (t, x) { return t + x.left; }, 0);
@@ -935,6 +936,8 @@ ownerPage = function () {
     expensePage(menu);
   } else if (mode === 'users') {
     usersPage(menu);
+  } else if (mode === 'suppliers') {
+    suppliersPage(menu);
   } else {
     innerOwnerPage();
     document.querySelector('.modes').outerHTML = menu;
@@ -1079,8 +1082,9 @@ if (data) render();
   var box = null, input = null, at = -1;
   var FIELDS = '#v, #af_v, input[data-c="vendor"]';
   function suppliers() {
-    var groups = {};
-    ((data && data.bills) || []).forEach(function (b) {
+    var groups = {}, approved = data && data.suppliers;
+    /* with an approved list, only those names are suggested */
+    ((approved ? approved.map(function (n) { return { vendor: n }; }) : (data && data.bills)) || []).forEach(function (b) {
       var name = String(b.vendor).trim().replace(/\s+/g, ' '), key = cleanName(name) || name.toLowerCase();
       var g = groups[key] || (groups[key] = { key: key, total: 0, names: {} });
       g.total++; g.names[name] = (g.names[name] || 0) + 1;
@@ -1144,10 +1148,66 @@ if (data) render();
   document.addEventListener('focusout', function (e) {
     if (!e.target.matches || !e.target.matches(FIELDS)) return;
     close();
+    var typed = e.target.value.trim();
+    if (typed && data && data.suppliers && data.me.role !== 'owner' && !data.suppliers.some(function (n) { return cleanName(n) === cleanName(typed); })) {
+      say('New supplier name. It will go to the owner for approval.');
+    }
     var fixed = canonSupplier(e.target.value);
     if (fixed !== e.target.value) { e.target.value = fixed; e.target.dispatchEvent(new Event('input', { bubbles: true })); close(); }
   });
   document.addEventListener('scroll', function (e) { if (box && e.target !== box) close(); }, true);
 })();
+</script>
+<script>
+/* Supplier list and approval (owner) */
+function isNewSupplier(name) {
+  return ((data && data.pendingSuppliers) || []).some(function (p) { return cleanName(p.name) === cleanName(name); });
+}
+function suppliersPage(menu) {
+  if (!data.suppliers) { $('app').innerHTML = menu + '<div class="box">Update Code.gs in Apps Script and deploy a new version to use this page.</div>'; return; }
+  function info(name) {
+    var l = data.bills.filter(function (b) { return cleanName(b.vendor) === cleanName(name); });
+    return { count: l.length, total: sum(l) };
+  }
+  var approved = data.suppliers.slice().sort(function (a, b) { return a.localeCompare(b); });
+  function row(name, extra, buttons) {
+    var i = info(name);
+    return '<tr><td>' + esc(name) + extra + '</td><td>' + i.count + '</td><td>' + money(i.total) + '</td><td>' + buttons + '</td></tr>';
+  }
+  var head = '<div class="grid"><table class="all"><thead><tr><th>Supplier</th><th>Bills</th><th>Amount</th><th></th></tr></thead><tbody>';
+  $('app').innerHTML = menu + '<div class="box"><h3>Waiting for your approval (' + data.pendingSuppliers.length + ')</h3>' +
+    (data.pendingSuppliers.length ? head + data.pendingSuppliers.map(function (p) {
+      return row(p.name, '<div class="muted">' + esc(p.by) + ' \u00b7 ' + esc(p.factory) + ' \u00b7 ' + esc(p.date) + '</div>',
+        '<button data-ok="' + esc(p.name) + '">Approve</button> <button class="grey" data-fix="' + esc(p.name) + '">Wrong name</button>');
+    }).join('') + '</tbody></table></div>' : '<p class="muted">Nothing waiting.</p>') + '</div>' +
+    '<div class="box"><h3>Supplier list (' + approved.length + ')</h3><button class="grey" id="su_xl">\u2b07 Download Excel</button>' + head +
+    approved.map(function (n) { return row(n, '', '<button class="grey" data-fix="' + esc(n) + '">Correct name</button>'); }).join('') + '</tbody></table></div></div>';
+  function send(button, name, newName) {
+    button.disabled = true; say('Saving...');
+    call('decideSupplier', [token, name, newName], function () { if ($('dlg').open) $('dlg').close(); load(); say('Supplier saved.'); }, function () { button.disabled = false; });
+  }
+  each('[data-ok]', function (x) { x.onclick = function () { send(x, x.getAttribute('data-ok'), ''); }; });
+  each('[data-fix]', function (x) {
+    x.onclick = function () {
+      var name = x.getAttribute('data-fix'), d = $('dlg'); d.className = '';
+      d.innerHTML = '<form id="sf_form"><h3>Correct: ' + esc(name) + '</h3><p class="muted">Type the right name, or choose one from the list. Its bills will be changed to that name.</p>' +
+        '<input id="sf_to" list="sf_list" required autocomplete="off"><datalist id="sf_list">' + approved.filter(function (n) { return n !== name; }).map(function (n) { return '<option value="' + esc(n) + '">'; }).join('') +
+        '</datalist><div class="row"><button id="sf_ok">Save</button><button type="button" class="grey" id="sf_x">Cancel</button></div></form>';
+      d.showModal();
+      $('sf_x').onclick = function () { d.close(); };
+      $('sf_form').onsubmit = function (ev) {
+        ev.preventDefault();
+        var to = $('sf_to').value.trim();
+        if (to && confirm('Change "' + name + '" to "' + to + '" on ' + info(name).count + ' bill(s)?')) send($('sf_ok'), name, to);
+      };
+    };
+  });
+  $('su_xl').onclick = function () {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(xlsx([['Supplier', 'Bills', 'Amount (Tk)']].concat(approved.map(function (n) { var i = info(n); return [n, i.count, i.total]; }))));
+    a.download = 'Suppliers ' + today() + '.xlsx'; document.body.appendChild(a); a.click(); a.remove();
+  };
+}
+if (data) render();
 </script>
 </body></html>
