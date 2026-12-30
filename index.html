@@ -418,8 +418,8 @@ function master() {
     };
   }
   function save(list, name) {
-    var table = [['User ID', 'Factory', 'Supplier', 'Bill no', 'Amount (Tk)', 'Status', 'Very urgent', 'Note', 'Entered by', 'Entered on', 'Received on', 'Paid on', 'Scans', 'Scan links', 'Due date', 'Payment', 'Accounts']].concat(list.map(function (b) {
-      return [b.enteredBy, b.factory, b.vendor, b.billNo, b.amount, b.status, b.urgent, b.note, b.enteredByName, b.createdAt, b.receivedAt, b.paidAt, b.files.length, (b.links || []).join(' '), b.dueDate, b.payType, accountsLabel(b)];
+    var table = [['User ID', 'Factory', 'Supplier', 'Bill no', 'Amount (Tk)', 'Status', 'Very urgent', 'Note', 'Entered by', 'Entered on', 'Received on', 'Paid on', 'Scans', 'Scan links', 'Due date', 'Payment', 'Accounts', 'VAT type', 'Main amounts', 'Main total']].concat(list.map(function (b) {
+      return [b.enteredBy, b.factory, b.vendor, b.billNo, b.amount, b.status, b.urgent, b.note, b.enteredByName, b.createdAt, b.receivedAt, b.paidAt, b.files.length, (b.links || []).join(' '), b.dueDate, b.payType, accountsLabel(b), b.vatType ? VAT[b.vatType][0] : '', b.mainAmounts || '', b.vatType ? mainList(b.mainAmounts).reduce(function (t, n) { return t + n; }, 0) : ''];
     }));
     var a = document.createElement('a');
     a.href = URL.createObjectURL(xlsx(table)); a.download = name + ' ' + today() + '.xlsx';
@@ -464,7 +464,7 @@ function view(id) {
   d.innerHTML = '<h3>' + esc(b.vendor) + ' · ' + money(b.amount) + '</h3><p>' + esc(b.factory) + '<br>Bill no: ' + esc(b.billNo) +
     '<br>Status: <b>' + esc(b.status) + '</b>' + (boss ? dueTag(b) + '<br>Due date: ' + esc(b.dueDate || '-') : '') +
     (b.receivedAt ? '<br>Received: ' + esc(b.receivedAt) : '') + (b.paidAt ? '<br>Paid: ' + esc(b.paidAt) : '') + (b.payType ? '<br>Payment: ' + esc(b.payType) + '<br>Accounts: ' + esc(accountsLabel(b)) : '') +
-    '<br>Entered by ' + esc(b.enteredByName) + ' on ' + esc(b.createdAt) + (b.note ? '<br>Note: ' + esc(b.note) : '') +
+    '<br>Entered by ' + esc(b.enteredByName) + ' on ' + esc(b.createdAt) + (b.note ? '<br>Note: ' + esc(b.note) : '') + vatText(b) +
     (b.ownerRemark ? '<br>Owner note: ' + esc(b.ownerRemark) : '') + '</p><div class="row">' +
     b.files.map(function (n, i) { return '<button class="grey" data-scan="' + i + '">View ' + esc(n) + '</button>'; }).join('') +
     '</div><div id="scan"></div><label class="muted"' + (data.me.role === 'accounts' ? ' style="display:none"' : '') + '>Add scan (PDF or photo)<input type="file" id="more" multiple accept="application/pdf,image/jpeg,image/png,image/webp"></label>' +
@@ -506,16 +506,18 @@ function editBill(b) {
   d.innerHTML = '<form id="bf"><h3>' + (b.id ? 'Edit bill' : 'New bill') + '</h3><label>Factory<select id="f">' +
     data.factories.map(function (f) { return '<option' + (f === b.factory ? ' selected' : '') + '>' + esc(f) + '</option>'; }).join('') + '</select></label>' +
     '<label>Supplier<input id="v" required value="' + esc(b.vendor) + '"></label><label>Bill number<input id="n" required value="' + esc(b.billNo) + '"></label>' +
-    '<label>Amount (Tk)<input id="a" type="number" step="0.01" min="0.01" required value="' + esc(b.amount) + '"></label>' +
+    '<label>Amount (Tk)<input id="a" type="number" step="0.01" min="0.01" required value="' + esc(b.amount) + '"></label>' + vatFields(b) +
     (data.me.role === 'owner' ? '<label>Due date<input id="dd" type="date"' + (b.id ? '' : ' required') + ' value="' + esc(b.dueDate) + '"></label>' : '') +
     '<label style="display:block"><input id="u" type="checkbox"' + (b.urgent ? ' checked' : '') + '>Very urgent</label><label>Note<textarea id="nt">' + esc(b.note) + '</textarea></label>' +
     '<label>Bill scans<input id="sc" type="file" multiple accept="application/pdf,image/jpeg,image/png,image/webp"></label>' +
     '<div class="row"><button id="sv">Save</button><button type="button" class="grey" id="cl">Cancel</button></div></form>';
   d.showModal();
+  wireVat();
   $('cl').onclick = function () { d.close(); };
   $('bf').onsubmit = function (ev) {
     ev.preventDefault(); $('sv').disabled = true; say('Saving...');
     call('saveBill', [token, { id: b.id, factory: $('f').value, vendor: $('v').value, billNo: $('n').value, amount: $('a').value,
+      vatType: $('vt') ? $('vt').value : '', mains: $('vm') ? mainList($('vm').value) : [],
       billDate: b.billDate || today(), dueDate: $('dd') ? $('dd').value : b.dueDate, urgent: $('u').checked, note: $('nt').value }],
       function (id) { b.id = id; upload(id, $('sc').files, function () { d.close(); load(); say('Bill saved.'); }); },
       function () { $('sv').disabled = false; });
@@ -1349,4 +1351,50 @@ body.owner .big{width:auto;display:block;margin-left:auto;font-size:15px;padding
 body.owner .grid{max-height:65vh}
 body.owner .grid thead th{position:sticky;top:0;background:#f1f5f9;z-index:1}
 </style>
+<script>
+/* VAT format from the VAT calculation sheet: payable = main total + VAT - 5% */
+var VAT = { vat0: ['With VAT 0', 0], vat10: ['With VAT 10', 10], novat75: ['Without VAT 7.5', 7.5] };
+function mainList(text) {
+  return String(text || '').replace(/,/g, '').split(/[\n|+]+/).map(function (v) { return v.trim(); }).filter(Boolean).map(Number);
+}
+function vatSums(type, mains) {
+  var total = mains.reduce(function (t, n) { return t + n; }, 0), rate = VAT[type][1];
+  return { total: total, less: total * 0.05, vat: total * rate / 100, payable: Math.round(total * (95 + rate)) / 100, rate: rate };
+}
+function vatTable(type, mains) {
+  var x = vatSums(type, mains);
+  function row(a, b) { return '<tr><td>' + a + '</td><td style="text-align:right">' + money(Math.round(b * 100) / 100) + '</td></tr>'; }
+  return '<table class="all">' + row('Total', x.total) + row('Less 5%', x.less) + row('VAT ' + x.rate + '%', x.vat) + row('<b>Payable Amount</b>', x.payable) + '</table>';
+}
+function vatText(b) {
+  if (!b.vatType || !VAT[b.vatType]) return '';
+  var mains = mainList(b.mainAmounts);
+  return '<br><br><b>' + VAT[b.vatType][0] + '</b><br>Main amounts: ' + mains.map(money).join(', ') + vatTable(b.vatType, mains);
+}
+function vatFields(b) {
+  if (!data.vat) return '';
+  return '<label>VAT format<select id="vt"><option value="">No VAT calculation</option>' + Object.keys(VAT).map(function (k) {
+    return '<option value="' + k + '"' + (b.vatType === k ? ' selected' : '') + '>' + VAT[k][0] + '</option>';
+  }).join('') + '</select></label><div id="vbox"><label>Main amounts (one per line, up to 10)<textarea id="vm" rows="3" inputmode="decimal">' +
+    esc(mainList(b.mainAmounts).join('\n')) + '</textarea></label><div id="vsum"></div></div>';
+}
+function wireVat() {
+  if (!$('vt')) return;
+  function calc() {
+    var type = $('vt').value, mains = mainList($('vm').value);
+    $('vbox').style.display = type ? '' : 'none';
+    $('a').readOnly = !!type;
+    var ok = mains.length && mains.length <= 10 && mains.every(function (n) { return n > 0; });
+    $('vm').setCustomValidity(type && !ok ? 'Enter 1 to 10 amounts, one per line.' : '');
+    if (type) $('a').value = ok ? vatSums(type, mains).payable : '';
+    $('vsum').innerHTML = type && ok ? vatTable(type, mains) : '';
+  }
+  $('vt').onchange = function () {
+    if (this.value && !$('vm').value && $('a').value) $('vm').value = $('a').value;
+    calc();
+  };
+  $('vm').oninput = calc;
+  calc();
+}
+</script>
 </body></html>
