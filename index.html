@@ -503,15 +503,17 @@ function editBill(b) {
   d.innerHTML = '<form id="bf"><h3>' + (b.id ? 'Edit bill' : 'New bill') + '</h3><label>Factory<select id="f">' +
     data.factories.map(function (f) { return '<option' + (f === b.factory ? ' selected' : '') + '>' + esc(f) + '</option>'; }).join('') + '</select></label>' +
     '<label>Supplier<input id="v" required value="' + esc(b.vendor) + '"></label><label>Bill number<input id="n" required value="' + esc(b.billNo) + '"></label>' +
-    '<label>Amount (Tk)<input id="a" type="number" step="0.01" min="0.01" required value="' + esc(b.amount) + '"></label>' +
+    '<label>Amount (Tk)<input id="a" type="number" step="0.01" min="0.01" required value="' + esc(b.amount) + '"></label>' + vatFields(b) +
     '<label style="display:block"><input id="u" type="checkbox"' + (b.urgent ? ' checked' : '') + '>Very urgent</label><label>Note<textarea id="nt">' + esc(b.note) + '</textarea></label>' +
     '<label>Bill scans<input id="sc" type="file" multiple accept="application/pdf,image/jpeg,image/png,image/webp"></label>' +
     '<div class="row"><button id="sv">Save</button><button type="button" class="grey" id="cl">Cancel</button></div></form>';
   d.showModal();
+  wireVat();
   $('cl').onclick = function () { d.close(); };
   $('bf').onsubmit = function (ev) {
     ev.preventDefault(); $('sv').disabled = true; say('Saving...');
     call('saveBill', [token, { id: b.id, factory: $('f').value, vendor: $('v').value, billNo: $('n').value, amount: $('a').value,
+      vatType: $('vt') ? $('vt').value : '', mains: $('vm') ? mainList($('vm').value) : [],
       billDate: b.billDate || today(), dueDate: b.dueDate, urgent: $('u').checked, note: $('nt').value }],
       function (id) { b.id = id; upload(id, $('sc').files, function () { d.close(); load(); say('Bill saved.'); }); },
       function () { $('sv').disabled = false; });
@@ -1299,9 +1301,9 @@ body.owner .dash,body.owner .tiles{animation:rise .35s ease backwards}
 /* Owner side menu and dashboard panels */
 function sideMenu(matched) {
   var waiting = data.bills.filter(function (b) { return isAdvance(b) && (b.status === 'Pending' || b.status === 'Received'); }).length;
-  var groups = [['Overview', [['home', '🏠', 'Dashboard'], ['analytics', '📊', 'Analytics']]],
+  var groups = [['Overview', [['home', '🏠', 'Dashboard'], ['vat', '🧮', 'VAT Calculation'], ['analytics', '📊', 'Analytics']]],
     ['Bills', [['status', '📋', 'Bill Status'], ['entry', '✏️', 'Bill Entry'], ['scans', '📎', 'Scan Bills']]],
-    ['Money', [['advance', '💵', 'Advance Payments', waiting + matched], ['expense', '💰', 'My Expenses'], ['vat', '🧮', 'VAT Calculation']]],
+    ['Money', [['advance', '💵', 'Advance Payments', waiting + matched], ['expense', '💰', 'My Expenses']]],
     ['Manage', [['suppliers', '🏭', 'Suppliers', (data.pendingSuppliers || []).length], ['users', '👥', 'Users']]]];
   return '<nav class="modes side">' + groups.map(function (g) {
     return '<div class="grp">' + g[0] + '</div>' + g[1].map(function (m) {
@@ -1360,6 +1362,31 @@ function vatTable(type, mains) {
   var x = vatSums(type, mains);
   function row(a, b) { return '<tr><td>' + a + '</td><td style="text-align:right">' + money(Math.round(b * 100) / 100) + '</td></tr>'; }
   return '<table class="all">' + row('Total', x.total) + row('Less 5%', x.less) + row('VAT ' + x.rate + '%', x.vat) + row('<b>Payable Amount</b>', x.payable) + '</table>';
+}
+function vatFields(b) {
+  if (!data.vat) return '';
+  return '<label>VAT format<select id="vt"><option value="">No VAT calculation</option>' + Object.keys(VAT).map(function (k) {
+    return '<option value="' + k + '"' + (b.vatType === k ? ' selected' : '') + '>' + VAT[k][0] + '</option>';
+  }).join('') + '</select></label><div id="vbox"><label>Main amounts (one per line, up to 10)<textarea id="vm" rows="3" inputmode="decimal">' +
+    esc(mainList(b.mainAmounts).join('\n')) + '</textarea></label><div id="vsum"></div></div>';
+}
+function wireVat() {
+  if (!$('vt')) return;
+  function calc() {
+    var type = $('vt').value, mains = mainList($('vm').value);
+    $('vbox').style.display = type ? '' : 'none';
+    $('a').readOnly = !!type;
+    var ok = mains.length && mains.length <= 10 && mains.every(function (n) { return n > 0; });
+    $('vm').setCustomValidity(type && !ok ? 'Enter 1 to 10 amounts, one per line.' : '');
+    if (type) $('a').value = ok ? vatSums(type, mains).payable : '';
+    $('vsum').innerHTML = type && ok ? vatTable(type, mains) : '';
+  }
+  $('vt').onchange = function () {
+    if (this.value && !$('vm').value && $('a').value) $('vm').value = $('a').value;
+    calc();
+  };
+  $('vm').oninput = calc;
+  calc();
 }
 function vatText(b) {
   if (!b.vatType || !VAT[b.vatType]) return '';
