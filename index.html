@@ -910,19 +910,16 @@ ownerPage = function () {
   var matched = advances().reduce(function (t, x) { return t + matches(x).length; }, 0);
   var menu = sideMenu(matched);
   if (mode === 'home') {
-    tab = 'all';
-    $('app').innerHTML = menu + dashboardHead() + tiles() + '<div class="dash"><section>' + attention(matched) + advanceRow() + '</section><section>' + factoryPanel() + '</section></div>' +
-      '<h3 class="sect" id="billsect">' + (factory ? esc(factory) + ' bills' : 'All bills') + '</h3><input id="q" placeholder="\ud83d\udd0d Search supplier or bill no" value="' + esc(search) + '"><div id="list"></div>';
+    factory = '';
+    $('app').innerHTML = menu + dashboardHead() + tiles() + alerts(matched) + advanceRow() + factoryPanel();
     countUp();
-    list();
     wireAdvanceRow();
-    $('q').oninput = function () { search = this.value; list(); };
     $('qa_new').onclick = function () { editBill(null); };
     $('qa_many').onclick = function () { bulk(); };
-    var jump = function (value) { stf = value; picked = {}; list(); $('billsect').scrollIntoView({ behavior: 'smooth' }); };
-    each('[data-tile]', function (x) { x.onclick = function () { jump(x.getAttribute('data-tile')); }; });
-    each('[data-jump]', function (x) { x.onclick = function () { jump(x.getAttribute('data-jump')); }; });
-    each('[data-factory]', function (x) { x.onclick = function () { factory = x.getAttribute('data-factory'); stf = ''; picked = {}; render(); }; });
+    var open = function (status, name) { go('status'); stf = status; factory = name; render(); };
+    each('[data-tile]', function (x) { x.onclick = function () { open(x.getAttribute('data-tile'), ''); }; });
+    each('[data-jump]', function (x) { x.onclick = function () { open(x.getAttribute('data-jump'), ''); }; });
+    each('[data-factory]', function (x) { x.onclick = function () { open('', x.getAttribute('data-factory')); }; });
   } else if (mode === 'analytics') {
     factory = '';
     var listed = data.factories;
@@ -1240,17 +1237,16 @@ function requestForm() {
 function advanceRow() {
   var all = data.bills.filter(isAdvance);
   var waiting = all.filter(function (b) { return b.status === 'Pending' || b.status === 'Received'; });
-  var paid = all.filter(function (b) { return b.status === 'Paid'; }).sort(function (a, b) { return b.paidAt.localeCompare(a.paidAt); }).slice(0, 5);
   function item(b, right) {
     return '<div class="advitem"><div><b>' + esc(b.vendor) + '</b> \u00b7 ' + money(b.amount) + (b.urgent ? ' <span class="tag late">URGENT</span>' : '') +
       '<div class="muted">' + esc(b.factory) + ' \u00b7 ' + esc(b.enteredByName || b.enteredBy) + ' \u00b7 ' + esc(b.createdAt) +
       (b.note.length > 9 ? ' \u00b7 ' + esc(b.note.slice(9)) : '') + '</div></div><div class="row">' + right + '</div></div>';
   }
+  if (!waiting.length) return '';
   return '<div class="box advrow"><h3>\ud83d\udcb5 Advance payments (' + waiting.length + ' waiting)</h3>' +
-    (waiting.map(function (b) {
+    waiting.map(function (b) {
       return item(b, '<button data-advpay="' + esc(b.id) + '">Mark paid</button><button class="red" data-advno="' + esc(b.id) + '">Reject</button>');
-    }).join('') || '<p class="muted">No requests waiting.</p>') +
-    (paid.length ? '<p class="muted">Last paid</p>' + paid.map(function (b) { return item(b, '<span class="tag st-Paid">Paid ' + esc(b.paidAt.slice(0, 10)) + '</span>'); }).join('') : '') + '</div>';
+    }).join('') + '</div>';
 }
 function wireAdvanceRow() {
   each('[data-advpay]', function (x) {
@@ -1321,35 +1317,36 @@ function dashboardHead() {
     now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) + ' \u00b7 updated ' + now.toISOString().slice(11, 16) + '</div></div>' +
     '<div class="row"><button id="qa_new">+ New bill</button><button class="alt" id="qa_many">+ Many bills</button><button class="alt" data-nav="scans">📎 Scan</button></div></div>';
 }
-function attention(matched) {
-  function count(f) { return data.bills.filter(f).length; }
-  var items = [
-    [count(function (b) { return b.status === 'Pending' && !isAdvance(b); }), 'bill(s) waiting to be received', '#f59e0b', 'data-jump="Pending"'],
-    [count(function (b) { return dueState(b) === 'late'; }), 'bill(s) overdue', '#dc2626', 'data-jump="Overdue"'],
-    [count(function (b) { return dueState(b) === 'soon'; }), 'bill(s) due in 7 days', '#a855f7', 'data-jump="Due soon"'],
-    [(data.pendingSuppliers || []).length, 'new supplier name(s) to approve', '#036862', 'data-nav="suppliers"'],
-    [matched, 'bill(s) match an advance', '#3b82f6', 'data-nav="advance"']
-  ].filter(function (i) { return i[0]; });
-  var open = advances().reduce(function (t, x) { return t + x.left; }, 0);
-  return '<div class="box"><h3>Needs your attention</h3>' + (items.map(function (i) {
-    return '<button class="todo" style="border-left-color:' + i[2] + '" ' + i[3] + '><span><b>' + i[0] + '</b> ' + i[1] + '</span><span>\u203a</span></button>';
-  }).join('') || '<p class="muted">All clear. Nothing is waiting.</p>') +
-    '<p class="muted">Open advance: <b>' + money(open) + '</b></p></div>';
+function alerts(matched) {
+  var soon = data.bills.filter(function (b) { return dueState(b) === 'soon'; }).length;
+  var items = [[soon, 'due in 7 days', 'data-jump="Due soon"'], [(data.pendingSuppliers || []).length, 'new supplier(s) to approve', 'data-nav="suppliers"'],
+    [matched, 'advance match(es)', 'data-nav="advance"']].filter(function (i) { return i[0]; });
+  return items.length ? '<div class="chips">' + items.map(function (i) { return '<button ' + i[2] + '><b>' + i[0] + '</b> ' + i[1] + ' \u203a</button>'; }).join('') + '</div>' : '';
 }
 function factoryPanel() {
-  var rows = [''].concat(allFactories()).map(function (f) {
-    var l = data.bills.filter(function (b) { return !f || b.factory === f; });
-    function of(s) { return l.filter(function (b) { return b.status === s; }); }
-    return { f: f, pending: of('Pending'), received: of('Received'), paid: of('Paid') };
-  });
-  var max = Math.max.apply(null, rows.slice(1).map(function (r) { return sum(r.pending) + sum(r.received); }).concat(1));
-  return '<div class="box"><h3>Factories: unpaid amount</h3>' + rows.map(function (r) {
-    var due = sum(r.pending) + sum(r.received);
-    return '<button class="fac' + (factory === r.f ? ' on' : '') + '" data-factory="' + esc(r.f) + '"><span><b>' + esc(r.f || 'All factories') + '</b><b>' + money(due) + '</b></span>' +
-      (r.f ? '<i class="meter"><i style="width:' + Math.min(100, due / max * 100) + '%"></i></i>' : '') +
-      '<small>' + r.pending.length + ' pending \u00b7 ' + r.received.length + ' received \u00b7 ' + r.paid.length + ' paid</small></button>';
-  }).join('') + '</div>';
+  return '<div class="box"><h3>Factories</h3><div class="grid"><table class="all"><thead><tr><th>Factory</th><th class="r">Pending</th><th class="r">Received</th><th class="r">Unpaid total</th></tr></thead><tbody>' +
+    allFactories().map(function (f) {
+      var l = data.bills.filter(function (b) { return b.factory === f; });
+      var p = sum(l.filter(function (b) { return b.status === 'Pending'; })), r = sum(l.filter(function (b) { return b.status === 'Received'; }));
+      return '<tr data-factory="' + esc(f) + '"><td><b>' + esc(f) + '</b></td><td class="r">' + money(p) + '</td><td class="r">' + money(r) + '</td><td class="r"><b>' + money(p + r) + '</b></td></tr>';
+    }).join('') + '</tbody></table></div></div>';
 }
 if (data) render();
 </script>
+<style>
+/* Calm layout: one column, four numbers, actions only when bills are ticked */
+body.owner main{max-width:1100px}
+body.owner .tiles{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+@media (max-width:700px){body.owner .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+body.owner .tiles [data-tile="Due soon"]{display:none}
+body.owner .tiles b{font-size:24px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+body.owner .chips button{background:#fff;color:#036862;border:1px solid #99cfca;border-radius:99px;font-size:14px}
+.all .r{text-align:right}
+body.owner .bar{position:static;border-top:1px solid #e2e8f0}
+body.owner .box:not(:has([data-pick]:checked)) .bar button{display:none}
+body.owner .big{width:auto;display:block;margin-left:auto;font-size:15px;padding:10px 16px}
+body.owner .grid{max-height:65vh}
+body.owner .grid thead th{position:sticky;top:0;background:#f1f5f9;z-index:1}
+</style>
 </body></html>
