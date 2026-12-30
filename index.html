@@ -278,10 +278,11 @@ function userDashboard() {
 function staffPage() {
   tab = 'all'; stf = ''; factory = '';
   $('app').innerHTML = userDashboard() + '<div class="entry" style="margin-bottom:14px"><button class="green" id="add">+ New bill</button><button class="green" id="bulk">+ Add many bills</button>' +
-    '<button class="green" id="sb">Scan Bills</button></div><div id="box"></div>' +
+    '<button class="green" id="sb">Scan Bills</button><button class="green" id="adreq">💵 Advance payment</button></div><div id="box"></div>' +
     '<input id="q" placeholder="Search supplier or bill no" value="' + esc(search) + '"><div id="list"></div>';
   $('add').onclick = function () { editBill(null); };
   $('bulk').onclick = bulk;
+  $('adreq').onclick = requestForm;
   $('sb').onclick = function () { if ($('box').innerHTML) $('box').innerHTML = ''; else scanBox(); };
   $('q').oninput = function () { search = this.value; list(); };
   list();
@@ -777,7 +778,7 @@ function advances() {
       return { a: a, linked: linked, left: Math.max(0, Math.round((a.amount - used) * 100) / 100) };
     });
 }
-function openBills() { return data.bills.filter(function (b) { return b.status === 'Pending' || b.status === 'Received'; }); }
+function openBills() { return data.bills.filter(function (b) { return (b.status === 'Pending' || b.status === 'Received') && !isAdvance(b); }); }
 function matches(x) {
   if (!x.left) return [];
   return openBills().filter(function (b) { return cleanName(b.vendor) === cleanName(x.a.vendor) && Math.abs(b.amount - x.left) < 0.01; });
@@ -903,7 +904,9 @@ function each(sel, fn) { Array.prototype.forEach.call(document.querySelectorAll(
 function go(m) { mode = m; tab = 'all'; stf = ''; factory = ''; month = ''; search = ''; picked = {}; render(); window.scrollTo(0, 0); }
 
 var innerOwnerPage = ownerPage;
+/* owner screens get the modern look */
 ownerPage = function () {
+  document.body.classList.add('owner');
   var matched = advances().reduce(function (t, x) { return t + matches(x).length; }, 0);
   var menu = menuHtml([['home', '🏠 Dashboard'], ['analytics', '📊 Analytics'], ['status', '📋 Bill Status'], ['entry', '✏️ Bill Entry'],
     ['scans', '📎 Scan Bills'], ['advance', '💵 Advance Payments' + (matched ? ' (' + matched + ' match)' : '')], ['expense', '💰 My Expenses'], ['users', '👥 Users'],
@@ -911,7 +914,7 @@ ownerPage = function () {
   if (mode === 'home') {
     tab = 'all';
     var open = advances().reduce(function (t, x) { return t + x.left; }, 0);
-    $('app').innerHTML = menu + tiles() + '<div class="box"><b>Open advance: ' + money(open) + '</b>' +
+    $('app').innerHTML = menu + tiles() + advanceRow() + '<div class="box"><b>Open advance: ' + money(open) + '</b>' +
       (matched ? ' <button data-nav="advance">' + matched + ' bill(s) match an advance</button>' : '') + '</div><div class="cards">' +
       [''].concat(allFactories()).map(function (f) {
         var l = data.bills.filter(function (b) { return !f || b.factory === f; });
@@ -922,6 +925,7 @@ ownerPage = function () {
       }).join('') + '</div><input id="q" placeholder="Search supplier or bill no" value="' + esc(search) + '"><div id="list"></div>';
     countUp();
     list();
+    wireAdvanceRow();
     $('q').oninput = function () { search = this.value; list(); };
     each('[data-tile]', function (x) { x.onclick = function () { stf = x.getAttribute('data-tile'); picked = {}; list(); $('list').scrollIntoView({ behavior: 'smooth' }); }; });
     each('[data-factory]', function (x) { x.onclick = function () { factory = x.getAttribute('data-factory'); stf = ''; picked = {}; render(); }; });
@@ -1207,6 +1211,72 @@ function suppliersPage(menu) {
     a.href = URL.createObjectURL(xlsx([['Supplier', 'Bills', 'Amount (Tk)']].concat(approved.map(function (n) { var i = info(n); return [n, i.count, i.total]; }))));
     a.download = 'Suppliers ' + today() + '.xlsx'; document.body.appendChild(a); a.click(); a.remove();
   };
+}
+if (data) render();
+</script>
+<style>
+body.owner{background:#eef3f3}
+body.owner header{background:linear-gradient(90deg,#024b47,#04827a);box-shadow:0 4px 14px #03686233}
+body.owner .modes{display:flex!important;flex-wrap:wrap;gap:6px;background:#fff;padding:8px;border-radius:16px;box-shadow:0 2px 10px #0f172a14}
+body.owner .modes button{flex:1 1 auto;border:0;border-radius:10px;padding:10px 14px;font-weight:600;font-size:15px;background:transparent;color:#334155}
+body.owner .modes button:hover{background:#e6f4f2}body.owner .modes button.on{background:#036862;color:#fff}
+body.owner .box,body.owner .card,body.owner .tiles button{border-radius:16px;box-shadow:0 2px 12px #0f172a12}
+body.owner .tiles button{padding:16px}body.owner .tiles b{font-size:28px;letter-spacing:-.5px}
+body.owner input,body.owner select,body.owner textarea{border-radius:12px}body.owner button{border-radius:10px}
+.advrow{border-left:6px solid #a855f7}.advrow h3{margin:0 0 6px}
+.advitem{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:10px 0;border-top:1px solid #e2e8f0}
+</style>
+<script>
+/* Advance payments: entry user sends a request, owner pays or rejects it */
+function requestForm() {
+  var d = $('dlg'); d.className = '';
+  d.innerHTML = '<form id="rq"><h3>Advance payment request</h3><p class="muted">This goes straight to the owner.</p>' +
+    '<label>Factory<select id="rq_f">' + data.factories.map(function (f) { return '<option>' + esc(f) + '</option>'; }).join('') + '</select></label>' +
+    '<label>Supplier<input id="v" required></label><label>Amount (Tk)<input id="rq_a" type="number" step="0.01" min="0.01" required></label>' +
+    '<label style="display:block"><input id="rq_u" type="checkbox">Very urgent</label><label>Why is it needed?<textarea id="rq_n" required></textarea></label>' +
+    '<div class="row"><button id="rq_s">Send to owner</button><button type="button" class="grey" id="rq_x">Cancel</button></div></form>';
+  d.showModal();
+  $('rq_x').onclick = function () { d.close(); };
+  $('rq').onsubmit = function (ev) {
+    ev.preventDefault(); $('rq_s').disabled = true; say('Saving...');
+    call('requestAdvance', [token, { factory: $('rq_f').value, vendor: $('v').value, amount: $('rq_a').value, urgent: $('rq_u').checked, note: $('rq_n').value }],
+      function () { d.close(); load(); say('Advance request sent to the owner.'); }, function () { $('rq_s').disabled = false; });
+  };
+}
+function advanceRow() {
+  var all = data.bills.filter(isAdvance);
+  var waiting = all.filter(function (b) { return b.status === 'Pending' || b.status === 'Received'; });
+  var paid = all.filter(function (b) { return b.status === 'Paid'; }).sort(function (a, b) { return b.paidAt.localeCompare(a.paidAt); }).slice(0, 5);
+  function item(b, right) {
+    return '<div class="advitem"><div><b>' + esc(b.vendor) + '</b> \u00b7 ' + money(b.amount) + (b.urgent ? ' <span class="tag late">URGENT</span>' : '') +
+      '<div class="muted">' + esc(b.factory) + ' \u00b7 ' + esc(b.enteredByName || b.enteredBy) + ' \u00b7 ' + esc(b.createdAt) +
+      (b.note.length > 9 ? ' \u00b7 ' + esc(b.note.slice(9)) : '') + '</div></div><div class="row">' + right + '</div></div>';
+  }
+  return '<div class="box advrow"><h3>\ud83d\udcb5 Advance payments (' + waiting.length + ' waiting)</h3>' +
+    (waiting.map(function (b) {
+      return item(b, '<button data-advpay="' + esc(b.id) + '">Mark paid</button><button class="red" data-advno="' + esc(b.id) + '">Reject</button>');
+    }).join('') || '<p class="muted">No requests waiting.</p>') +
+    (paid.length ? '<p class="muted">Last paid</p>' + paid.map(function (b) { return item(b, '<span class="tag st-Paid">Paid ' + esc(b.paidAt.slice(0, 10)) + '</span>'); }).join('') : '') + '</div>';
+}
+function wireAdvanceRow() {
+  each('[data-advpay]', function (x) {
+    x.onclick = function () {
+      var b = find(x.getAttribute('data-advpay'));
+      var no = prompt('Cheque number for ' + money(b.amount) + ' to ' + b.vendor + ':');
+      if (!no || !no.trim()) return;
+      x.disabled = true; say('Saving...');
+      call('payAdvance', [token, b.id, no.trim()], function () { load(); say('Advance marked as paid.'); }, function () { x.disabled = false; });
+    };
+  });
+  each('[data-advno]', function (x) {
+    x.onclick = function () {
+      var b = find(x.getAttribute('data-advno'));
+      var why = prompt('Reject ' + money(b.amount) + ' to ' + b.vendor + '? Write the reason:');
+      if (why === null) return;
+      x.disabled = true; say('Saving...');
+      call('setStatus', [token, b.id, 'Deleted', why], function () { load(); say('Request rejected.'); }, function () { x.disabled = false; });
+    };
+  });
 }
 if (data) render();
 </script>
