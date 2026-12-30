@@ -908,26 +908,20 @@ var innerOwnerPage = ownerPage;
 ownerPage = function () {
   document.body.classList.add('owner');
   var matched = advances().reduce(function (t, x) { return t + matches(x).length; }, 0);
-  var menu = menuHtml([['home', '🏠 Dashboard'], ['analytics', '📊 Analytics'], ['status', '📋 Bill Status'], ['entry', '✏️ Bill Entry'],
-    ['scans', '📎 Scan Bills'], ['advance', '💵 Advance Payments' + (matched ? ' (' + matched + ' match)' : '')], ['expense', '💰 My Expenses'], ['users', '👥 Users'],
-    ['suppliers', '🏭 Suppliers' + ((data.pendingSuppliers || []).length ? ' (' + data.pendingSuppliers.length + ' new)' : '')]], mode);
+  var menu = sideMenu(matched);
   if (mode === 'home') {
     tab = 'all';
-    var open = advances().reduce(function (t, x) { return t + x.left; }, 0);
-    $('app').innerHTML = menu + tiles() + advanceRow() + '<div class="box"><b>Open advance: ' + money(open) + '</b>' +
-      (matched ? ' <button data-nav="advance">' + matched + ' bill(s) match an advance</button>' : '') + '</div><div class="cards">' +
-      [''].concat(allFactories()).map(function (f) {
-        var l = data.bills.filter(function (b) { return !f || b.factory === f; });
-        return '<div class="card' + (factory === f ? ' on' : '') + '" data-factory="' + esc(f) + '"><b>' + esc(f || 'All factories') + '</b><br>' + ['Pending', 'Received', 'Paid'].map(function (s) {
-          var x = l.filter(function (b) { return b.status === s; });
-          return '<span class="tag st-' + s + '">' + s + ' ' + x.length + '</span> ' + money(sum(x)) + '<br>';
-        }).join('') + '</div>';
-      }).join('') + '</div><input id="q" placeholder="Search supplier or bill no" value="' + esc(search) + '"><div id="list"></div>';
+    $('app').innerHTML = menu + dashboardHead() + tiles() + '<div class="dash"><section>' + attention(matched) + advanceRow() + '</section><section>' + factoryPanel() + '</section></div>' +
+      '<h3 class="sect" id="billsect">' + (factory ? esc(factory) + ' bills' : 'All bills') + '</h3><input id="q" placeholder="\ud83d\udd0d Search supplier or bill no" value="' + esc(search) + '"><div id="list"></div>';
     countUp();
     list();
     wireAdvanceRow();
     $('q').oninput = function () { search = this.value; list(); };
-    each('[data-tile]', function (x) { x.onclick = function () { stf = x.getAttribute('data-tile'); picked = {}; list(); $('list').scrollIntoView({ behavior: 'smooth' }); }; });
+    $('qa_new').onclick = function () { editBill(null); };
+    $('qa_many').onclick = function () { bulk(); };
+    var jump = function (value) { stf = value; picked = {}; list(); $('billsect').scrollIntoView({ behavior: 'smooth' }); };
+    each('[data-tile]', function (x) { x.onclick = function () { jump(x.getAttribute('data-tile')); }; });
+    each('[data-jump]', function (x) { x.onclick = function () { jump(x.getAttribute('data-jump')); }; });
     each('[data-factory]', function (x) { x.onclick = function () { factory = x.getAttribute('data-factory'); stf = ''; picked = {}; render(); }; });
   } else if (mode === 'analytics') {
     factory = '';
@@ -1277,6 +1271,84 @@ function wireAdvanceRow() {
       call('setStatus', [token, b.id, 'Deleted', why], function () { load(); say('Request rejected.'); }, function () { x.disabled = false; });
     };
   });
+}
+if (data) render();
+</script>
+<style>
+/* Owner layout: side menu on a computer, swipe menu on a phone */
+body.owner:not(:has(#lf)) header{position:sticky;top:0;z-index:8}
+body.owner nav.side{display:flex!important;flex-wrap:nowrap;overflow-x:auto;gap:4px}
+body.owner nav.side button{flex:0 0 auto;display:flex;align-items:center;gap:10px;text-align:left;white-space:nowrap}
+.side .grp{display:none}.side .badge{margin-left:auto;background:#dc2626;color:#fff;border-radius:99px;font-size:12px;padding:1px 8px}
+@media (min-width:1000px){
+  body.owner:has(nav.side) main{margin:0 0 0 236px;max-width:1300px;padding:20px 24px}
+  body.owner nav.side{position:fixed;left:0;top:64px;bottom:0;width:236px;flex-direction:column;overflow-y:auto;margin:0;border-radius:0;padding:14px 12px;z-index:5}
+  body.owner nav.side button{width:100%}
+  .side .grp{display:block;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8;margin:12px 10px 2px}
+}
+body.owner .tiles{grid-template-columns:repeat(auto-fit,minmax(165px,1fr))}
+.hello{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:14px}
+.hello h2{margin:0;font-size:24px}.hello .row button.alt{background:#fff;color:#036862;border:2px solid #036862}
+.dash{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:14px;align-items:start}
+@media (max-width:1150px){.dash{grid-template-columns:minmax(0,1fr)}}
+.dash h3,.sect{margin:0 0 8px}.sect{margin:8px 0}
+body.owner .todo{display:flex;width:100%;justify-content:space-between;align-items:center;gap:10px;background:#f8fafc;color:#0f172a;margin-top:8px;text-align:left;padding:12px;border-left:5px solid;transition:transform .15s}
+body.owner .todo:hover{transform:translateX(4px)}
+body.owner .fac{display:block;width:100%;background:none;color:#0f172a;text-align:left;padding:10px;border:2px solid transparent}
+body.owner .fac.on{border-color:#036862;background:#e6f4f2}
+.fac span{display:flex;justify-content:space-between;gap:8px}.fac small{color:#64748b;font-size:13px}
+.meter{display:block;height:8px;background:#eef2f6;border-radius:99px;margin:6px 0;overflow:hidden}.meter i{display:block;height:100%;background:linear-gradient(90deg,#036862,#2dd4bf);transform-origin:left;animation:grow .8s ease backwards}
+body.owner .dash,body.owner .tiles{animation:rise .35s ease backwards}
+@media (prefers-reduced-motion:reduce){body.owner .dash,body.owner .tiles,.meter i{animation:none}}
+</style>
+<script>
+/* Owner side menu and dashboard panels */
+function sideMenu(matched) {
+  var waiting = data.bills.filter(function (b) { return isAdvance(b) && (b.status === 'Pending' || b.status === 'Received'); }).length;
+  var groups = [['Overview', [['home', '🏠', 'Dashboard'], ['analytics', '📊', 'Analytics']]],
+    ['Bills', [['status', '📋', 'Bill Status'], ['entry', '✏️', 'Bill Entry'], ['scans', '📎', 'Scan Bills']]],
+    ['Money', [['advance', '💵', 'Advance Payments', waiting + matched], ['expense', '💰', 'My Expenses']]],
+    ['Manage', [['suppliers', '🏭', 'Suppliers', (data.pendingSuppliers || []).length], ['users', '👥', 'Users']]]];
+  return '<nav class="modes side">' + groups.map(function (g) {
+    return '<div class="grp">' + g[0] + '</div>' + g[1].map(function (m) {
+      return '<button data-nav="' + m[0] + '" class="' + (m[0] === mode ? 'on' : '') + '"><span>' + m[1] + '</span>' + m[2] + (m[3] ? '<span class="badge">' + m[3] + '</span>' : '') + '</button>';
+    }).join('');
+  }).join('') + '</nav>';
+}
+function dashboardHead() {
+  var now = new Date(Date.now() + 6 * 3600000), hour = now.getUTCHours();
+  return '<div class="hello"><div><h2>Good ' + (hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : 'evening') + ', ' + esc(data.me.name) + '</h2><div class="muted">' +
+    now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) + ' \u00b7 updated ' + now.toISOString().slice(11, 16) + '</div></div>' +
+    '<div class="row"><button id="qa_new">+ New bill</button><button class="alt" id="qa_many">+ Many bills</button><button class="alt" data-nav="scans">📎 Scan</button></div></div>';
+}
+function attention(matched) {
+  function count(f) { return data.bills.filter(f).length; }
+  var items = [
+    [count(function (b) { return b.status === 'Pending' && !isAdvance(b); }), 'bill(s) waiting to be received', '#f59e0b', 'data-jump="Pending"'],
+    [count(function (b) { return dueState(b) === 'late'; }), 'bill(s) overdue', '#dc2626', 'data-jump="Overdue"'],
+    [count(function (b) { return dueState(b) === 'soon'; }), 'bill(s) due in 7 days', '#a855f7', 'data-jump="Due soon"'],
+    [(data.pendingSuppliers || []).length, 'new supplier name(s) to approve', '#036862', 'data-nav="suppliers"'],
+    [matched, 'bill(s) match an advance', '#3b82f6', 'data-nav="advance"']
+  ].filter(function (i) { return i[0]; });
+  var open = advances().reduce(function (t, x) { return t + x.left; }, 0);
+  return '<div class="box"><h3>Needs your attention</h3>' + (items.map(function (i) {
+    return '<button class="todo" style="border-left-color:' + i[2] + '" ' + i[3] + '><span><b>' + i[0] + '</b> ' + i[1] + '</span><span>\u203a</span></button>';
+  }).join('') || '<p class="muted">All clear. Nothing is waiting.</p>') +
+    '<p class="muted">Open advance: <b>' + money(open) + '</b></p></div>';
+}
+function factoryPanel() {
+  var rows = [''].concat(allFactories()).map(function (f) {
+    var l = data.bills.filter(function (b) { return !f || b.factory === f; });
+    function of(s) { return l.filter(function (b) { return b.status === s; }); }
+    return { f: f, pending: of('Pending'), received: of('Received'), paid: of('Paid') };
+  });
+  var max = Math.max.apply(null, rows.slice(1).map(function (r) { return sum(r.pending) + sum(r.received); }).concat(1));
+  return '<div class="box"><h3>Factories: unpaid amount</h3>' + rows.map(function (r) {
+    var due = sum(r.pending) + sum(r.received);
+    return '<button class="fac' + (factory === r.f ? ' on' : '') + '" data-factory="' + esc(r.f) + '"><span><b>' + esc(r.f || 'All factories') + '</b><b>' + money(due) + '</b></span>' +
+      (r.f ? '<i class="meter"><i style="width:' + Math.min(100, due / max * 100) + '%"></i></i>' : '') +
+      '<small>' + r.pending.length + ' pending \u00b7 ' + r.received.length + ' received \u00b7 ' + r.paid.length + ' paid</small></button>';
+  }).join('') + '</div>';
 }
 if (data) render();
 </script>
