@@ -154,10 +154,8 @@ function load() { call('getData', [token], function (d) { data = d; render(); })
 function today() { return new Date(Date.now() + 6 * 3600000).toISOString().slice(0, 10); }
 function soonDate() { return new Date(Date.now() + 6 * 3600000 + 7 * 86400000).toISOString().slice(0, 10); }
 /* Unpaid bills only: 'late' = due date passed, 'soon' = due within 7 days */
-function dueState(b) {
-  if (b.status === 'Paid' || !/^\d{4}-\d{2}-\d{2}$/.test(b.dueDate)) return '';
-  return b.dueDate < today() ? 'late' : b.dueDate <= soonDate() ? 'soon' : '';
-}
+/* Due dates are switched off; saved ones are kept in the sheet */
+function dueState() { return ''; }
 function dueTag(b) { var d = dueState(b); return d ? ' <span class="tag ' + d + '">' + (d === 'late' ? 'OVERDUE' : 'DUE SOON') + '</span>' : ''; }
 /* Accepts 2026-12-31, 31/12/2026 or 31-Dec-26 (day first); anything else is left empty */
 function readDate(v) {
@@ -175,8 +173,7 @@ var lastTotals = {}, chartSeen = false, chartOpen = true;
 function sum(l) { return l.reduce(function (t, b) { return t + b.amount; }, 0); }
 function tiles() {
   var l = data.bills.filter(function (b) { return !factory || b.factory === factory; });
-  return '<div class="tiles">' + [['Pending', 'Pending', '#f59e0b'], ['Received', 'Received, not paid', '#3b82f6'], ['Paid', 'Paid', '#22c55e'],
-    ['Overdue', 'Overdue', '#dc2626'], ['Due soon', 'Due in 7 days', '#a855f7']].map(function (t) {
+  return '<div class="tiles">' + [['Pending', 'Pending', '#f59e0b'], ['Received', 'Received, not paid', '#3b82f6'], ['Paid', 'Paid', '#22c55e']].map(function (t) {
     var x = l.filter(function (b) { return t[0] === 'Overdue' ? dueState(b) === 'late' : t[0] === 'Due soon' ? dueState(b) === 'soon' : b.status === t[0]; });
     return '<button data-tile="' + t[0] + '" style="border-top-color:' + t[2] + '">' + t[1] + '<b data-total="' + t[0] + '" data-to="' + sum(x) + '">' + money(sum(x)) + '</b><small>' + x.length + ' bill(s)</small></button>';
   }).join('') + '</div>';
@@ -356,16 +353,16 @@ function master() {
   function monthName(m) { return ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m.slice(5)) - 1] + ' ' + m.slice(0, 4); }
   $('list').innerHTML = (boss && waiting.length ? '<button class="big" id="allrec">\u2713 Receive all pending (' + waiting.length + ')</button>' : '') +
     '<div class="box"><div class="row"' + (boss ? '' : ' style="display:none"') + '><select id="stf" style="width:auto;margin:0">' +
-    ['', 'Pending', 'Received', 'Paid', 'Overdue', 'Due soon'].map(function (v) { return '<option value="' + v + '"' + (v === stf ? ' selected' : '') + '>' + (v || 'All status') + '</option>'; }).join('') +
+    ['', 'Pending', 'Received', 'Paid'].map(function (v) { return '<option value="' + v + '"' + (v === stf ? ' selected' : '') + '>' + (v || 'All status') + '</option>'; }).join('') +
     '</select><select id="mon" style="width:auto;margin:0"><option value="">All months</option>' +
     monthList.map(function (m) { return '<option value="' + m + '"' + (m === month ? ' selected' : '') + '>' + monthName(m) + '</option>'; }).join('') + '</select>' +
     (month ? '<b>' + monthName(month) + ' total: ' + money(sum(rows)) + '</b>' : '') + '<button class="grey" id="xl">\u2b07 Download Excel</button>' + (boss ? '<button class="green" id="xlall">\u2b07 Download ALL bills (Excel)</button>' : '') + '</div>' +
-    '<div class="grid"><table class="all"><thead><tr>' + (boss ? '<th><input type="checkbox" id="every"></th>' : '') + '<th>Supplier</th><th>Factory</th>' + (boss ? '<th>Amount</th>' : '') + '' + (boss ? '<th>Due date</th>' : '') + '<th>Status</th></tr></thead><tbody>' +
+    '<div class="grid"><table class="all"><thead><tr>' + (boss ? '<th><input type="checkbox" id="every"></th>' : '') + '<th>Supplier</th><th>Factory</th>' + (boss ? '<th>Amount</th>' : '') + '' + '<th>Status</th></tr></thead><tbody>' +
     rows.map(function (b) {
       function small(t) { return '<div class="muted">' + t + '</div>'; }
       return '<tr class="' + (picked[b.id] ? 'sel ' : '') + (boss && dueState(b) === 'late' ? 'late' : '') + '">' + (boss ? '<td><input type="checkbox" data-pick="' + esc(b.id) + '"' + (picked[b.id] ? ' checked' : '') + '></td>' : '') +
         '<td><a href="#" data-open="' + esc(b.id) + '">' + esc(b.vendor) + '</a>' + (isNewSupplier(b.vendor) ? ' <span class="tag soon">NEW SUPPLIER</span>' : '') + small('Bill ' + esc(b.billNo) + ' \u00b7 ' + esc(b.enteredBy)) + '</td><td>' + esc(b.factory) + '</td>' +
-        (boss ? '<td class="nw"><b>' + money(b.amount) + '</b></td>' : '') + (boss ? '<td class="nw">' + esc(b.dueDate || '-') + (dueState(b) ? '<div>' + dueTag(b) + '</div>' : '') + '</td>' : '') +
+        (boss ? '<td class="nw"><b>' + money(b.amount) + '</b></td>' : '') + 
         '<td><span class="tag st-' + esc(b.status) + '">' + esc(b.status) + '</span>' + (b.status === 'Paid' && b.paidAt ? small(esc(b.paidAt)) : b.status === 'Received' && b.receivedAt ? small(esc(b.receivedAt)) : '') +
         (b.payType ? small('Accounts: ' + esc(accountsLabel(b))) : '') + '</td></tr>';
     }).join('') + '</tbody></table></div>' + (rows.length ? '' : '<p class="muted">No bills here.</p>') +
@@ -462,7 +459,7 @@ function find(id) { return data.bills.filter(function (b) { return b.id === id; 
 function view(id) {
   var b = find(id), boss = data.me.role === 'owner', d = $('dlg'); d.className = '';
   d.innerHTML = '<h3>' + esc(b.vendor) + ' · ' + money(b.amount) + '</h3><p>' + esc(b.factory) + '<br>Bill no: ' + esc(b.billNo) +
-    '<br>Status: <b>' + esc(b.status) + '</b>' + (boss ? dueTag(b) + '<br>Due date: ' + esc(b.dueDate || '-') : '') +
+    '<br>Status: <b>' + esc(b.status) + '</b>' + 
     (b.receivedAt ? '<br>Received: ' + esc(b.receivedAt) : '') + (b.paidAt ? '<br>Paid: ' + esc(b.paidAt) : '') + (b.payType ? '<br>Payment: ' + esc(b.payType) + '<br>Accounts: ' + esc(accountsLabel(b)) : '') +
     '<br>Entered by ' + esc(b.enteredByName) + ' on ' + esc(b.createdAt) + (b.note ? '<br>Note: ' + esc(b.note) : '') + vatText(b) +
     (b.ownerRemark ? '<br>Owner note: ' + esc(b.ownerRemark) : '') + '</p><div class="row">' +
@@ -506,19 +503,16 @@ function editBill(b) {
   d.innerHTML = '<form id="bf"><h3>' + (b.id ? 'Edit bill' : 'New bill') + '</h3><label>Factory<select id="f">' +
     data.factories.map(function (f) { return '<option' + (f === b.factory ? ' selected' : '') + '>' + esc(f) + '</option>'; }).join('') + '</select></label>' +
     '<label>Supplier<input id="v" required value="' + esc(b.vendor) + '"></label><label>Bill number<input id="n" required value="' + esc(b.billNo) + '"></label>' +
-    '<label>Amount (Tk)<input id="a" type="number" step="0.01" min="0.01" required value="' + esc(b.amount) + '"></label>' + vatFields(b) +
-    (data.me.role === 'owner' ? '<label>Due date<input id="dd" type="date"' + (b.id ? '' : ' required') + ' value="' + esc(b.dueDate) + '"></label>' : '') +
+    '<label>Amount (Tk)<input id="a" type="number" step="0.01" min="0.01" required value="' + esc(b.amount) + '"></label>' +
     '<label style="display:block"><input id="u" type="checkbox"' + (b.urgent ? ' checked' : '') + '>Very urgent</label><label>Note<textarea id="nt">' + esc(b.note) + '</textarea></label>' +
     '<label>Bill scans<input id="sc" type="file" multiple accept="application/pdf,image/jpeg,image/png,image/webp"></label>' +
     '<div class="row"><button id="sv">Save</button><button type="button" class="grey" id="cl">Cancel</button></div></form>';
   d.showModal();
-  wireVat();
   $('cl').onclick = function () { d.close(); };
   $('bf').onsubmit = function (ev) {
     ev.preventDefault(); $('sv').disabled = true; say('Saving...');
     call('saveBill', [token, { id: b.id, factory: $('f').value, vendor: $('v').value, billNo: $('n').value, amount: $('a').value,
-      vatType: $('vt') ? $('vt').value : '', mains: $('vm') ? mainList($('vm').value) : [],
-      billDate: b.billDate || today(), dueDate: $('dd') ? $('dd').value : b.dueDate, urgent: $('u').checked, note: $('nt').value }],
+      billDate: b.billDate || today(), dueDate: b.dueDate, urgent: $('u').checked, note: $('nt').value }],
       function (id) { b.id = id; upload(id, $('sc').files, function () { d.close(); load(); say('Bill saved.'); }); },
       function () { $('sv').disabled = false; });
   };
@@ -536,7 +530,7 @@ function upload(id, files, done) {
     r.readAsDataURL(f);
   })();
 }
-var COLS = ['vendor', 'billNo', 'amount', 'dueDate', 'urgent', 'note'];
+var COLS = ['vendor', 'billNo', 'amount', 'urgent', 'note'];
 function yes(s) { return /^(y|yes|1|true|urgent|very urgent)$/i.test(String(s).trim()); }
 function gridRow() {
   var tr = document.createElement('tr');
@@ -554,10 +548,10 @@ function gridValues() {
 }
 function bulk() {
   var d = $('dlg'), key = 'draft4_' + data.me.name, boss = data.me.role === 'owner'; d.className = 'wide';
-  COLS = boss ? ['vendor', 'billNo', 'amount', 'dueDate', 'urgent', 'note'] : ['vendor', 'billNo', 'amount', 'urgent', 'note'];
+  COLS = ['vendor', 'billNo', 'amount', 'urgent', 'note'];
   d.innerHTML = '<h3>Add many bills</h3><p class="muted">Type, or copy cells from Excel, click the first box and paste. Column order is as shown. Choose the PDF at the end of each row.</p>' +
     '<select id="bfac">' + data.factories.map(function (f) { return '<option' + (f === factory ? ' selected' : '') + '>' + esc(f) + '</option>'; }).join('') + '</select>' +
-    '<div class="grid"><table><thead><tr><th>#</th><th>Supplier</th><th>Bill no</th><th>Amount</th>' + (boss ? '<th>Due date</th>' : '') + '<th>Urgent</th><th>Note</th><th>PDF scan</th></tr></thead><tbody id="gb"></tbody></table></div>' +
+    '<div class="grid"><table><thead><tr><th>#</th><th>Supplier</th><th>Bill no</th><th>Amount</th><th>Urgent</th><th>Note</th><th>PDF scan</th></tr></thead><tbody id="gb"></tbody></table></div>' +
     '<div id="errs" style="color:#dc2626;max-height:100px;overflow:auto"></div><div class="row"><button id="bs">Save all</button><button class="grey" id="more100">+ 100 rows</button><button class="red" id="clr">Clear</button><button class="grey" id="cl">Close</button></div>';
   for (var i = 0; i < 100; i++) gridRow();
   try {
@@ -657,7 +651,7 @@ function scanBox() {
   });
 }
 if (token) load(); else showLogin();
-setInterval(function () { if (token && data && !($('box') && $('box').innerHTML) && !$('dlg').open && document.activeElement.id !== 'q') load(); }, 120000);
+setInterval(function () { if (token && data && mode !== 'vat' && !($('box') && $('box').innerHTML) && !$('dlg').open && document.activeElement.id !== 'q') load(); }, 120000);
 </script><script>
 /* Accounts dashboard and advance entry. Replaces the old accountsPage(). */
 function isAdvance(b) { return /^ADVANCE(:|$)/.test(b.note); }
@@ -931,6 +925,8 @@ ownerPage = function () {
     $('chart').ontoggle = function () { chartOpen = this.open; };
   } else if (mode === 'expense') {
     expensePage(menu);
+  } else if (mode === 'vat') {
+    vatPage(menu);
   } else if (mode === 'users') {
     usersPage(menu);
   } else if (mode === 'suppliers') {
@@ -1305,7 +1301,7 @@ function sideMenu(matched) {
   var waiting = data.bills.filter(function (b) { return isAdvance(b) && (b.status === 'Pending' || b.status === 'Received'); }).length;
   var groups = [['Overview', [['home', '🏠', 'Dashboard'], ['analytics', '📊', 'Analytics']]],
     ['Bills', [['status', '📋', 'Bill Status'], ['entry', '✏️', 'Bill Entry'], ['scans', '📎', 'Scan Bills']]],
-    ['Money', [['advance', '💵', 'Advance Payments', waiting + matched], ['expense', '💰', 'My Expenses']]],
+    ['Money', [['advance', '💵', 'Advance Payments', waiting + matched], ['expense', '💰', 'My Expenses'], ['vat', '🧮', 'VAT Calculation']]],
     ['Manage', [['suppliers', '🏭', 'Suppliers', (data.pendingSuppliers || []).length], ['users', '👥', 'Users']]]];
   return '<nav class="modes side">' + groups.map(function (g) {
     return '<div class="grp">' + g[0] + '</div>' + g[1].map(function (m) {
@@ -1320,8 +1316,7 @@ function dashboardHead() {
     '<div class="row"><button id="qa_new">+ New bill</button><button class="alt" id="qa_many">+ Many bills</button><button class="alt" data-nav="scans">📎 Scan</button></div></div>';
 }
 function alerts(matched) {
-  var soon = data.bills.filter(function (b) { return dueState(b) === 'soon'; }).length;
-  var items = [[soon, 'due in 7 days', 'data-jump="Due soon"'], [(data.pendingSuppliers || []).length, 'new supplier(s) to approve', 'data-nav="suppliers"'],
+  var items = [[(data.pendingSuppliers || []).length, 'new supplier(s) to approve', 'data-nav="suppliers"'],
     [matched, 'advance match(es)', 'data-nav="advance"']].filter(function (i) { return i[0]; });
   return items.length ? '<div class="chips">' + items.map(function (i) { return '<button ' + i[2] + '><b>' + i[0] + '</b> ' + i[1] + ' \u203a</button>'; }).join('') + '</div>' : '';
 }
@@ -1338,8 +1333,8 @@ if (data) render();
 <style>
 /* Calm layout: one column, four numbers, actions only when bills are ticked */
 body.owner main{max-width:1100px}
-body.owner .tiles{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
-@media (max-width:700px){body.owner .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
+body.owner .tiles{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+@media (max-width:700px){body.owner .tiles{grid-template-columns:minmax(0,1fr)}}
 body.owner .tiles [data-tile="Due soon"]{display:none}
 body.owner .tiles b{font-size:24px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
@@ -1371,30 +1366,54 @@ function vatText(b) {
   var mains = mainList(b.mainAmounts);
   return '<br><br><b>' + VAT[b.vatType][0] + '</b><br>Main amounts: ' + mains.map(money).join(', ') + vatTable(b.vatType, mains);
 }
-function vatFields(b) {
-  if (!data.vat) return '';
-  return '<label>VAT format<select id="vt"><option value="">No VAT calculation</option>' + Object.keys(VAT).map(function (k) {
-    return '<option value="' + k + '"' + (b.vatType === k ? ' selected' : '') + '>' + VAT[k][0] + '</option>';
-  }).join('') + '</select></label><div id="vbox"><label>Main amounts (one per line, up to 10)<textarea id="vm" rows="3" inputmode="decimal">' +
-    esc(mainList(b.mainAmounts).join('\n')) + '</textarea></label><div id="vsum"></div></div>';
+</script>
+<style>
+.vats{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:12px;align-items:start}
+.vats h3{margin:0 0 8px;text-align:center;background:#036862;color:#fff;padding:8px;border-radius:8px}
+body.owner .vats input{margin:0 0 4px;padding:7px 10px;text-align:right}
+.vats table{width:100%;border-collapse:collapse;margin:8px 0}.vats td{padding:7px 4px;border-bottom:1px solid #e2e8f0}.vats td+td{text-align:right}
+.vats tr.pay td{font-weight:700;background:#e6f4f2;font-size:18px}
+</style>
+<script>
+/* Owner page: VAT calculation, laid out like the Excel sheet. A calculator only; no bill is changed. */
+var vatRows = {};
+function two(n) { return money(Math.round(n * 100) / 100); }
+function vatNumbers(k) { return (vatRows[k] || []).map(function (v) { return Number(String(v).replace(/,/g, '')) || 0; }); }
+function vatResult(k) {
+  var x = vatSums(k, vatNumbers(k));
+  return [['Total', x.total], ['5%', x.less], ['VAT ' + x.rate + '%', x.vat], ['Payable Amount', x.payable]];
 }
-function wireVat() {
-  if (!$('vt')) return;
-  function calc() {
-    var type = $('vt').value, mains = mainList($('vm').value);
-    $('vbox').style.display = type ? '' : 'none';
-    $('a').readOnly = !!type;
-    var ok = mains.length && mains.length <= 10 && mains.every(function (n) { return n > 0; });
-    $('vm').setCustomValidity(type && !ok ? 'Enter 1 to 10 amounts, one per line.' : '');
-    if (type) $('a').value = ok ? vatSums(type, mains).payable : '';
-    $('vsum').innerHTML = type && ok ? vatTable(type, mains) : '';
+function vatPage(menu) {
+  $('app').innerHTML = menu + '<div class="hello"><h2>VAT Calculation</h2><button id="vat_xl">\u2b07 Download Excel</button></div><div class="vats">' + Object.keys(VAT).map(function (k) {
+    var inputs = '';
+    for (var i = 0; i < 10; i++) inputs += '<input inputmode="decimal" data-vat="' + k + '" data-i="' + i + '" placeholder="Main amount ' + (i + 1) + '" value="' + esc((vatRows[k] || [])[i] || '') + '">';
+    return '<div class="box"><h3>' + VAT[k][0] + '</h3>' + inputs + '<table data-sum="' + k + '"></table><button class="grey" data-clear="' + k + '">Clear</button></div>';
+  }).join('') + '</div>';
+  function show(k) {
+    document.querySelector('[data-sum="' + k + '"]').innerHTML = vatResult(k).map(function (r, i) {
+      return '<tr' + (i === 3 ? ' class="pay"' : '') + '><td>' + r[0] + '</td><td>' + two(r[1]) + '</td></tr>';
+    }).join('');
   }
-  $('vt').onchange = function () {
-    if (this.value && !$('vm').value && $('a').value) $('vm').value = $('a').value;
-    calc();
+  Object.keys(VAT).forEach(show);
+  each('[data-vat]', function (x) {
+    x.oninput = function () { var k = x.getAttribute('data-vat'); (vatRows[k] = vatRows[k] || [])[x.getAttribute('data-i')] = x.value; show(k); };
+    x.onkeydown = function (e) {
+      if (e.key !== 'Enter') return;
+      var next = document.querySelector('[data-vat="' + x.getAttribute('data-vat') + '"][data-i="' + (Number(x.getAttribute('data-i')) + 1) + '"]');
+      if (next) next.focus();
+    };
+  });
+  each('[data-clear]', function (x) { x.onclick = function () { delete vatRows[x.getAttribute('data-clear')]; vatPage(menu); each('[data-nav]', function (n) { n.onclick = function () { go(n.getAttribute('data-nav')); }; }); }; });
+  $('vat_xl').onclick = function () {
+    var keys = Object.keys(VAT), table = [[]];
+    keys.forEach(function (k) { table[0].push(VAT[k][0], ''); });
+    for (var i = 0; i < 10; i++) table.push([].concat.apply([], keys.map(function (k) { return ['Main amount', vatNumbers(k)[i] || '']; })));
+    for (var r = 0; r < 4; r++) table.push([].concat.apply([], keys.map(function (k) { var x = vatResult(k)[r]; return [x[0], Math.round(x[1] * 100) / 100]; })));
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(xlsx(table)); a.download = 'VAT calculation ' + today() + '.xlsx';
+    document.body.appendChild(a); a.click(); a.remove();
   };
-  $('vm').oninput = calc;
-  calc();
 }
+if (data) render();
 </script>
 </body></html>
