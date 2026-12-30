@@ -1449,4 +1449,73 @@ function vatPage(menu) {
 }
 if (data) render();
 </script>
+<style>
+.slots{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px;margin:8px 0}
+.slot{border:1px solid #cbd5e1;border-radius:10px;padding:10px;background:#fff;overflow-wrap:anywhere}
+.slot.empty{border-style:dashed;display:flex;align-items:center;justify-content:center;min-height:90px}
+</style>
+<script>
+/* One factory, one short name */
+function shortFactory(f) { return /^\s*mahin\s*cycle/i.test(String(f)) ? 'MCIL' : f; }
+var renderBeforeShort = render;
+render = function () {
+  if (data && data.bills) data.bills.forEach(function (b) { b.factory = shortFactory(b.factory); });
+  return renderBeforeShort.apply(this, arguments);
+};
+
+/* Owner page: users grouped by factory, at least two slots each */
+function userCard(u) {
+  var on = u.active.toLowerCase() === 'yes';
+  return '<div class="slot"><b>' + esc(u.name) + '</b><br>User name: ' + esc(u.username) + '<br>' + esc(u.email || 'No email') + '<br>' +
+    (u.role === 'owner' ? 'Owner' : '<button class="' + (on ? 'red' : 'green') + '" data-user="' + esc(u.username) + '" data-act="' + (on ? 'off' : 'on') + '">' + (on ? 'Stop access' : 'Allow access') + '</button> ' +
+      (u.email && on ? '<button class="grey" data-user="' + esc(u.username) + '" data-act="password">Email new password</button>' : '')) + '</div>';
+}
+usersPage = function (menu) {
+  $('app').innerHTML = menu + '<button class="big" id="inv">+ Add user</button><div id="users"><div class="box">Loading...</div></div>';
+  $('inv').onclick = function () { inviteForm(); };
+  call('getUsers', [token], function (users) {
+    if (!$('users')) return;
+    var factories = data.factories.filter(function (f) { return f !== 'ALL'; }), others = [];
+    var by = {}; factories.forEach(function (f) { by[f] = []; });
+    users.forEach(function (u) {
+      var f = shortFactory(u.factory);
+      if (u.role === 'staff' && by[f]) by[f].push(u); else others.push(u);
+    });
+    $('users').innerHTML = factories.map(function (f) {
+      var cards = by[f].map(userCard);
+      while (cards.length < 2) cards.push('<div class="slot empty"><button data-add="' + esc(f) + '">+ Add user</button></div>');
+      return '<div class="box"><h3>' + esc(f) + '</h3><div class="slots">' + cards.join('') + '</div><button class="grey" data-add="' + esc(f) + '">+ Another ' + esc(f) + ' user</button></div>';
+    }).join('') + '<div class="box"><h3>Owner, accounts and all-factory users</h3><div class="slots">' + others.map(userCard).join('') + '</div></div>';
+    each('[data-add]', function (x) { x.onclick = function () { inviteForm(x.getAttribute('data-add')); }; });
+    each('[data-user]', function (x) {
+      x.onclick = function () {
+        var name = x.getAttribute('data-user'), act = x.getAttribute('data-act');
+        if (!confirm((act === 'password' ? 'Email a new password to ' : act === 'off' ? 'Stop access for ' : 'Allow access for ') + name + '?')) return;
+        x.disabled = true; say('Saving...');
+        call('changeUser', [token, name, act], function () { render(); say('Done.'); }, function () { x.disabled = false; });
+      };
+    });
+  });
+};
+inviteForm = function (factory) {
+  var d = $('dlg'); d.className = '';
+  var own = data.userSlots; /* the updated server accepts a typed password without an email */
+  d.innerHTML = '<form id="iv"><h3>Add user' + (factory ? ' for ' + esc(factory) : '') + '</h3>' +
+    '<label>Name<input id="iv_n" required></label><label>User name<input id="iv_u" required autocapitalize="none" placeholder="e.g. karim"></label>' +
+    (own ? '<label>Password (at least 6 characters)<input id="iv_p" type="password" minlength="6" autocomplete="new-password"></label>' : '') +
+    '<label>Email' + (own ? ' (optional if you set a password)' : '') + '<input id="iv_e" type="email"' + (own ? '' : ' required') + '></label>' +
+    '<label>Type<select id="iv_r"><option value="staff">Factory user</option><option value="accounts">Accounts</option></select></label>' +
+    '<label>Factory (for factory user)<select id="iv_f">' + data.factories.map(function (f) { return '<option' + (f === factory ? ' selected' : '') + '>' + esc(f) + '</option>'; }).join('') +
+    '<option value="ALL">All factories</option></select></label>' +
+    '<div class="row"><button id="iv_ok">Add user</button><button type="button" class="grey" id="iv_x">Cancel</button></div></form>';
+  d.showModal();
+  $('iv_x').onclick = function () { d.close(); };
+  $('iv').onsubmit = function (ev) {
+    ev.preventDefault(); $('iv_ok').disabled = true; say('Saving...');
+    call('inviteUser', [token, { email: $('iv_e').value, password: $('iv_p') ? $('iv_p').value : '', name: $('iv_n').value, username: $('iv_u').value, role: $('iv_r').value, factory: $('iv_f').value }],
+      function () { d.close(); render(); say('User added.'); }, function () { $('iv_ok').disabled = false; });
+  };
+};
+if (data) render();
+</script>
 </body></html>
