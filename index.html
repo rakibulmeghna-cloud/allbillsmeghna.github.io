@@ -653,7 +653,7 @@ function scanBox() {
   });
 }
 if (token) load(); else showLogin();
-setInterval(function () { if (token && data && mode !== 'vat' && mode !== 'todo' && !($('box') && $('box').innerHTML) && !$('dlg').open && document.activeElement.id !== 'q') load(); }, 120000);
+setInterval(function () { if (token && data && mode !== 'vat' && mode !== 'todo' && !($('box') && $('box').innerHTML) && !$('dlg').open && document.activeElement.id !== 'q' && document.activeElement.id !== 'dtn') load(); }, 120000);
 </script><script>
 /* Accounts dashboard and advance entry. Replaces the old accountsPage(). */
 function isAdvance(b) { return /^ADVANCE(:|$)/.test(b.note); }
@@ -2005,8 +2005,8 @@ function taskCall(fn, args, after) {
     if (asked !== token) return;
     tasks = list; taskFor = asked; taskError = '';
     if (after) after();
-    if (mode === 'todo') drawTasks();
-  }, function () { taskError = 'Could not reach your task list. Install the new Code.gs in Apps Script, then press Try again.'; if (mode === 'todo') drawTasks(); });
+    if (mode === 'todo') drawTasks(); else if (mode === 'home') drawDashTasks();
+  }, function () { taskError = 'Could not reach your task list. Install the new Code.gs in Apps Script, then press Try again.'; if (mode === 'todo') drawTasks(); else if (mode === 'home') drawDashTasks(); });
 }
 function todoPage(menu) {
   if (taskFor !== token) tasks = null;
@@ -2049,6 +2049,41 @@ function drawTasks() {
     each('[data-del]', function (x) { x.onclick = function () { var id = x.getAttribute('data-del'); if (confirm('Delete "' + find1(id).name + '"?')) taskCall('deleteTask', [id]); }; });
   }
   if ($('tr')) $('tr').onclick = function () { taskCall('getTasks', []); };
+}
+if (data) render();
+</script>
+<script>
+/* Todo on the owner's dashboard */
+var pageBeforeDash = ownerPage, dashName = '';
+ownerPage = function () {
+  pageBeforeDash();
+  if (mode !== 'home') return;
+  var hello = $('app').querySelector('.hello');
+  if (!hello) return;
+  if (taskFor !== token) tasks = null;
+  hello.insertAdjacentHTML('afterend', '<div class="box"><h3>\u2705 Todo</h3><form id="dtf" style="display:flex;gap:8px"><input id="dtn" required maxlength="120" autocomplete="off" placeholder="New item or work name" style="flex:1;margin:0" value="' + esc(dashName) + '"><button id="dta">+ Add</button></form><div id="dtl"></div></div>');
+  $('dtn').oninput = function () { dashName = this.value; };
+  $('dtf').onsubmit = function (e) {
+    e.preventDefault();
+    if (!$('dtn').value.trim()) return;
+    var button = $('dta'); button.disabled = true;
+    taskCall('addTask', [{ name: $('dtn').value, due: '' }], function () { dashName = ''; if ($('dtf')) $('dtf').reset(); });
+    setTimeout(function () { button.disabled = false; }, 3000);
+  };
+  drawDashTasks();
+  taskCall('getTasks', []);
+};
+function drawDashTasks() {
+  var box = $('dtl');
+  if (!box) return;
+  if (!tasks) { box.innerHTML = '<p class="muted">' + esc(taskError || 'Loading tasks...') + '</p>'; return; }
+  var open = tasks.filter(function (t) { return !t.done; }).sort(function (a, b) { return (a.due || '9999').localeCompare(b.due || '9999'); });
+  box.innerHTML = (taskError ? '<p class="muted">' + esc(taskError) + '</p>' : '') + (open.length ? '<table class="sum">' + open.slice(0, 5).map(function (t) {
+    return '<tr><td><b>' + esc(t.name) + '</b>' + (t.due && t.due < today() ? ' <span class="tag soon">LATE</span>' : '') + (t.due ? '<div class="muted">Finish by ' + esc(t.due) + '</div>' : '') + '</td><td><select data-dstage="' + esc(t.id) + '" style="width:auto;margin:0">' +
+      STAGES.map(function (x) { return '<option' + (x === t.stage ? ' selected' : '') + '>' + x + '</option>'; }).join('') + '</select></td></tr>';
+  }).join('') + '</table>' : '<p class="muted">No open tasks.</p>') + '<p><a href="#" id="dtall">Open full Todo (' + open.length + ' open) \u2192</a></p>';
+  each('[data-dstage]', function (x) { x.onchange = function () { taskCall('updateTask', [x.getAttribute('data-dstage'), { stage: x.value }]); }; });
+  $('dtall').onclick = function (e) { e.preventDefault(); go('todo'); };
 }
 if (data) render();
 </script>
