@@ -1519,3 +1519,286 @@ inviteForm = function (factory) {
 if (data) render();
 </script>
 </body></html>
+<style>
+/* Brighter dashboard, TDS check and factory pages */
+body.owner .hello{background:linear-gradient(120deg,#024b47,#04827a 60%,#14a89a);color:#fff;border-radius:18px;padding:20px 22px;box-shadow:0 10px 26px #03686240}
+body.owner .hello .muted{color:#d7f3ef}
+body.owner .hello button{background:#fff;color:#036862;border:0}
+body.owner .tiles [data-tile]{border-top:0;color:#fff}
+body.owner .tiles [data-tile] small{color:#fff}
+body.owner .tiles [data-tile="Pending"]{background:linear-gradient(135deg,#b45309,#d97706)}
+body.owner .tiles [data-tile="Received"]{background:linear-gradient(135deg,#1d4ed8,#3b82f6)}
+body.owner .tiles [data-tile="Paid"]{background:linear-gradient(135deg,#15803d,#16a34a)}
+.vats,.vtabs{max-width:620px}
+body.owner .vats .box{border-top:6px solid #036862;padding:22px}
+body.owner .vats input{background:#f8fafc;font-size:18px}
+body.owner .vats input:focus{outline:0;border-color:#036862;box-shadow:0 0 0 3px #03686226;background:#fff}
+.vats tr.pay td{background:linear-gradient(90deg,#036862,#14a89a);color:#fff;font-size:22px;padding:14px 10px}
+.sum{width:100%;border-collapse:collapse}.sum td{padding:7px 4px;border-bottom:1px solid #e2e8f0}.sum td+td{text-align:right;white-space:nowrap}
+.sum tr.tds td{background:#fef3c7;font-weight:700}.sum tr.pay td{background:#e6f4f2;font-weight:700;font-size:19px}
+.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:12px}
+.pair>div{border-radius:16px;padding:16px;color:#fff;background:linear-gradient(135deg,#036862,#14a89a)}
+.pair>div:first-child{background:linear-gradient(135deg,#b45309,#d97706)}
+.pair b{display:block;font-size:28px}
+.ftabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+body.owner .ftabs button{background:#fff;color:#036862;border:2px solid #036862}
+body.owner .ftabs button.on{background:#036862;color:#fff}
+</style>
+<script>
+/* ---------- VAT first, then 5% TDS, from the factory's total bill ---------- */
+var RATES = { vat0: 'No VAT (0%)', novat75: 'VAT 7.5%', vat10: 'VAT 10%' };
+function r2(n) { return Math.round((n + Number.EPSILON) * 100) / 100; }
+function taka(n) { return money(r2(n)); }
+/* total includes VAT. gross = total without VAT; TDS = 5% of gross; pay = total - TDS */
+function splitTotal(total, type) {
+  var rate = VAT[type][1], gross = r2(total * 100 / (100 + rate)), pay = vatSums(type, [gross]).payable, vat = r2(gross * rate / 100);
+  return { total: r2(gross + vat), rate: rate, vat: vat, gross: gross, tds: r2(gross + vat - pay), pay: pay };
+}
+function billTax(b) {
+  if (!b.vatType || !VAT[b.vatType]) return null;
+  var gross = mainList(b.mainAmounts).reduce(function (t, n) { return t + n; }, 0), x = vatSums(b.vatType, [gross]);
+  var vat = r2(x.vat);
+  return { total: r2(gross + vat), rate: x.rate, vat: vat, gross: r2(gross), tds: r2(gross + vat - x.payable), pay: x.payable };
+}
+function taxTable(x) {
+  function row(a, b, c) { return '<tr class="' + (c || '') + '"><td>' + a + '</td><td>' + taka(b) + '</td></tr>'; }
+  return '<table class="sum">' + row('Total bill (VAT included)', x.total) + row('VAT ' + x.rate + '% (separated first)', x.vat) +
+    row('Gross amount (TDS is inside this)', x.gross) + row('TDS 5% of gross', x.tds, 'tds') + row('Pay to supplier', x.pay, 'pay') + '</table>';
+}
+vatText = function (b) { var x = billTax(b); return x ? '<br><br><b>VAT and TDS</b>' + taxTable(x) : ''; };
+
+var plainEditBill = editBill;
+editBill = function (b) {
+  if (!data.vat) return plainEditBill(b); /* server has VAT switched off for this user */
+  b = b || { id: '', factory: factory || data.factories[0], vendor: '', billNo: '', amount: '', billDate: today(), dueDate: '', urgent: '', note: '' };
+  var old = billTax(b), d = $('dlg'); d.className = '';
+  /* a bill saved without VAT, or a prefilled amount, is left as it is unless a VAT option is chosen */
+  var type = old ? b.vatType : (b.id || b.amount) ? '' : 'vat0';
+  var total = old ? old.total : b.amount;
+  d.innerHTML = '<form id="bf"><h3>' + (b.id ? 'Edit bill' : 'New bill') + '</h3><label>Factory<select id="f">' +
+    data.factories.map(function (f) { return '<option' + (f === b.factory ? ' selected' : '') + '>' + esc(f) + '</option>'; }).join('') + '</select></label>' +
+    '<label>Supplier<input id="v" required value="' + esc(b.vendor) + '"></label><label>Bill number<input id="n" required value="' + esc(b.billNo) + '"></label>' +
+    '<label>Total bill (Tk, VAT included)<input id="tt" type="number" step="0.01" min="0.01" required value="' + esc(total) + '"></label>' +
+    '<label>VAT %<select id="vt">' + Object.keys(RATES).map(function (k) { return '<option value="' + k + '"' + (k === type ? ' selected' : '') + '>' + RATES[k] + '</option>'; }).join('') +
+    '<option value=""' + (type ? '' : ' selected') + '>No TDS (save the total as it is)</option></select></label><div id="vsum"></div>' +
+    '<label style="display:block"><input id="u" type="checkbox"' + (b.urgent ? ' checked' : '') + '>Very urgent</label><label>Note<textarea id="nt">' + esc(b.note) + '</textarea></label>' +
+    '<label>Bill scans<input id="sc" type="file" multiple accept="application/pdf,image/jpeg,image/png,image/webp"></label>' +
+    '<div class="row"><button id="sv">Save</button><button type="button" class="grey" id="cl">Cancel</button></div></form>';
+  d.showModal();
+  function calc() { var t = Number($('tt').value); $('vsum').innerHTML = $('vt').value && t > 0 ? taxTable(splitTotal(t, $('vt').value)) : ''; }
+  $('tt').oninput = calc; $('vt').onchange = calc; calc();
+  $('cl').onclick = function () { d.close(); };
+  $('bf').onsubmit = function (ev) {
+    ev.preventDefault(); $('sv').disabled = true; say('Saving...');
+    var t = Number($('tt').value), k = $('vt').value, amount = t, mains = [];
+    if (k) {
+      if (old && k === b.vatType && Math.abs(t - old.total) < 0.005) { mains = mainList(b.mainAmounts); amount = old.pay; }
+      else { var x = splitTotal(t, k); mains = [x.gross]; amount = x.pay; }
+    }
+    call('saveBill', [token, { id: b.id, factory: $('f').value, vendor: $('v').value, billNo: $('n').value, amount: String(amount), vatType: k, mains: mains,
+      billDate: b.billDate || today(), dueDate: b.dueDate, urgent: $('u').checked, note: $('nt').value }],
+      function (id) { b.id = id; upload(id, $('sc').files, function () { d.close(); load(); say('Bill saved.'); }); },
+      function () { $('sv').disabled = false; });
+  };
+};
+
+/* ---------- Ask before using an advance for a bill sent to A/C Pay ---------- */
+function advancePairs(ids) {
+  var used = {}, open = advances().filter(function (x) { return x.left > 0; }), pairs = [];
+  ids.forEach(function (id) {
+    var b = find(id);
+    if (!b || isAdvance(b) || (b.status !== 'Pending' && b.status !== 'Received')) return;
+    var x = open.filter(function (x) { return !used[x.a.id] && cleanName(x.a.vendor) === cleanName(b.vendor) && Math.abs(b.amount - x.left) < 0.01; })[0];
+    if (x) { used[x.a.id] = 1; pairs.push({ b: b, x: x }); }
+  });
+  return pairs;
+}
+function askPair(p, n, of, answer) {
+  var d = document.createElement('dialog'), a = p.x.a, done = false;
+  function end(v) { if (done) return; done = true; d.close(); d.remove(); answer(v); }
+  d.innerHTML = '<h3>Advance already paid (' + n + ' of ' + of + ')</h3><p><b>' + esc(p.b.vendor) + '</b> \u00b7 ' + money(p.b.amount) +
+    '</p><p>Factory bill ' + esc(p.b.billNo) + ' (' + esc(p.b.factory) + ')<br>Advance cheque ' + esc(a.billNo) + ' (' + esc(a.factory) + '), entered by ' + esc(a.enteredByName || a.enteredBy) + '</p>' +
+    (a.factory !== p.b.factory ? '<p style="color:#c62828"><b>Factory is different.</b></p>' : '') +
+    '<p>The supplier name and amount are the same. Approve to adjust this bill against the advance, so it is not paid twice.</p>' +
+    '<div class="row"><button data-v="yes">Approve and adjust</button><button class="grey" data-v="no">Not the same, send to A/C Pay</button><button class="grey" data-v="stop">Cancel</button></div>';
+  document.body.appendChild(d);
+  d.showModal();
+  d.oncancel = function () { end('stop'); };
+  Array.prototype.forEach.call(d.querySelectorAll('[data-v]'), function (x) { x.onclick = function () { end(x.getAttribute('data-v')); }; });
+}
+var baseCall = call;
+call = function (fn, args, ok, fail) {
+  if (fn !== 'sendToAccounts') return baseCall(fn, args, ok, fail);
+  var ids = args[1], pairs = advancePairs(ids), approved = [], i = 0;
+  if (!pairs.length) return baseCall(fn, args, ok, fail);
+  function stop() { if (fail) fail(); if ($('toac')) $('toac').disabled = false; load(); }
+  function link(n) {
+    if (n < approved.length) return baseCall('linkAdvance', [token, approved[n].x.a.id, approved[n].b.id], function () { link(n + 1); }, stop);
+    var skip = approved.map(function (p) { return p.b.id; }), rest = ids.filter(function (id) { return skip.indexOf(id) < 0; });
+    function finish(sent) { if (ok) ok(sent); if (approved.length) say(approved.length + ' adjusted with advance, ' + sent + ' sent to Accounts.'); }
+    if (!rest.length) return finish(0);
+    baseCall('sendToAccounts', [args[0], rest], finish, stop);
+  }
+  (function next() {
+    if (i === pairs.length) return link(0);
+    askPair(pairs[i], i + 1, pairs.length, function (v) {
+      if (v === 'stop') { say('Nothing was sent.'); return stop(); }
+      if (v === 'yes') approved.push(pairs[i]);
+      i++; next();
+    });
+  })();
+};
+
+/* Advance page: also show Sabbir's entries and possible double payments */
+var baseAdvancePage = advancePage;
+advancePage = function () {
+  baseAdvancePage();
+  var box = $('app').querySelector('#advbox');
+  var twice = [];
+  advances().forEach(function (x) {
+    if (!x.left) return;
+    data.bills.forEach(function (b) {
+      if (b.status === 'Paid' && b.payType === 'A/C Pay' && !isAdvance(b) && cleanName(b.vendor) === cleanName(x.a.vendor) && Math.abs(b.amount - x.left) < 0.01) twice.push({ b: b, a: x.a });
+    });
+  });
+  var mine = data.bills.filter(function (b) { return /sabbir/i.test(b.enteredBy + ' ' + b.enteredByName); })
+    .sort(function (a, b) { return b.createdAt.localeCompare(a.createdAt); });
+  var html = (twice.length ? '<div class="box alert"><b>Check: possible double payment (' + twice.length + ')</b>' + twice.map(function (t) {
+    return '<p>' + esc(billText(t.b)) + ' was sent to A/C Pay, and advance cheque ' + esc(t.a.billNo) + ' is still open for the same amount.</p>';
+  }).join('') + '</div>' : '') +
+    '<details class="box"><summary><b>Entries by Sabbir (' + mine.length + ')</b></summary>' + (mine.length ? '<div class="grid"><table class="all"><thead><tr><th>Supplier</th><th>Amount</th><th>Factory</th><th>Bill / cheque</th><th>Type</th><th>Status</th></tr></thead><tbody>' +
+    mine.map(function (b) {
+      return '<tr><td>' + esc(b.vendor) + '</td><td>' + money(b.amount) + '</td><td>' + esc(b.factory) + '</td><td>' + esc(b.billNo) + '</td><td>' + (isAdvance(b) ? 'Advance' : 'Bill') + '</td><td>' + esc(b.status) + '</td></tr>';
+    }).join('') + '</tbody></table></div>' : '<p class="muted">No entries with the name Sabbir.</p>') + '</details>';
+  box.insertAdjacentHTML('afterbegin', html);
+};
+
+/* ---------- TDS check ---------- */
+var tdsQ = '', tdsMonth = '';
+function tdsList() {
+  var seen = {};
+  return data.bills.filter(function (b) {
+    if (b.status === 'Deleted' || isAdvance(b) || !billTax(b) || (tdsMonth && b.createdAt.slice(0, 7) !== tdsMonth)) return false;
+    /* a bill split by an advance is counted once */
+    var key = [b.factory, cleanName(b.vendor), b.billNo, b.mainAmounts].join('|');
+    return seen[key] ? false : (seen[key] = true);
+  });
+}
+function tdsSum(l, k) { return l.reduce(function (t, b) { return t + billTax(b)[k]; }, 0); }
+function tdsPage(menu) {
+  var months = data.bills.map(function (b) { return b.createdAt.slice(0, 7); }).filter(function (m, i, a) { return a.indexOf(m) === i; }).sort().reverse();
+  $('app').innerHTML = menu + '<div class="hello"><div><h2>TDS Check</h2><div class="muted">VAT is separated first, then TDS is 5% of the gross amount</div></div><button id="tds_xl">\u2b07 Download Excel</button></div>' +
+    '<input id="q" placeholder="Type bill number (or supplier)" value="' + esc(tdsQ) + '"><div id="hits"></div>' +
+    '<select id="tm" style="width:auto"><option value="">All months</option>' + months.map(function (m) { return '<option' + (m === tdsMonth ? ' selected' : '') + '>' + m + '</option>'; }).join('') + '</select><div id="tot"></div>';
+  function totals() {
+    var l = tdsList();
+    $('tot').innerHTML = '<div class="pair"><div>Total TDS to pay<b>' + taka(tdsSum(l, 'tds')) + '</b>' + l.length + ' bill(s)</div><div>Pay to suppliers<b>' + taka(tdsSum(l, 'pay')) + '</b>after TDS, paid and unpaid bills</div></div>' +
+      '<div class="box"><h3>TDS by factory</h3><table class="sum">' + allFactories().map(function (f) {
+        var x = l.filter(function (b) { return b.factory === f; });
+        return '<tr><td>' + esc(f) + ' <span class="muted">' + x.length + ' bill(s)</span></td><td>' + taka(tdsSum(x, 'tds')) + '</td></tr>';
+      }).join('') + '</table></div>';
+  }
+  function hits() {
+    var q = tdsQ.trim().toLowerCase();
+    var found = q ? data.bills.filter(function (b) { return !isAdvance(b) && (String(b.billNo).toLowerCase().indexOf(q) >= 0 || b.vendor.toLowerCase().indexOf(q) >= 0); }) : [];
+    found.sort(function (a, b) { return (String(b.billNo).toLowerCase() === q) - (String(a.billNo).toLowerCase() === q); });
+    $('hits').innerHTML = q ? found.slice(0, 10).map(function (b) {
+      var x = billTax(b);
+      return '<div class="box"><b>Bill ' + esc(b.billNo) + '</b> \u00b7 ' + esc(b.vendor) + '<div class="muted">' + esc(b.factory) + ' \u00b7 ' + esc(b.status) + '</div>' +
+        (x ? taxTable(x) : '<p>VAT was not recorded for this bill (saved amount ' + money(b.amount) + '). If that is the total bill, choose VAT % to see the figures. This is not saved.</p><select data-est="' + esc(b.id) + '"><option value="">Choose VAT %</option>' +
+          Object.keys(RATES).map(function (k) { return '<option value="' + k + '">' + RATES[k] + '</option>'; }).join('') + '</select><div></div>') + '</div>';
+    }).join('') || '<div class="box muted">No bill found.</div>' : '';
+    each('[data-est]', function (s) { s.onchange = function () { s.nextSibling.innerHTML = s.value ? taxTable(splitTotal(find(s.getAttribute('data-est')).amount, s.value)) : ''; }; });
+  }
+  $('q').oninput = function () { tdsQ = this.value; hits(); };
+  $('tm').onchange = function () { tdsMonth = this.value; totals(); };
+  $('tds_xl').onclick = function () {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(xlsx([['Factory', 'Supplier', 'Bill no', 'Entered on', 'Total bill', 'VAT %', 'VAT', 'Gross', 'TDS 5%', 'Pay to supplier', 'Status']].concat(tdsList().map(function (b) {
+      var x = billTax(b); return [b.factory, b.vendor, b.billNo, b.createdAt, x.total, x.rate, x.vat, x.gross, x.tds, x.pay, b.status];
+    }))));
+    a.download = 'TDS ' + (tdsMonth || today()) + '.xlsx'; document.body.appendChild(a); a.click(); a.remove();
+  };
+  hits(); totals();
+}
+
+/* ---------- All factory bills, factory wise ---------- */
+var facTab = '', facStatus = '';
+function factoryPage(menu) {
+  var mine = data.bills.filter(function (b) { return !facTab || b.factory === facTab; });
+  var rows = mine.filter(function (b) { return !facStatus || b.status === facStatus; }).sort(function (a, b) { return b.createdAt.localeCompare(a.createdAt); });
+  var statuses = ['Pending', 'Received', 'Paid'];
+  $('app').innerHTML = menu + '<div class="hello"><div><h2>All Factory Bills</h2><div class="muted">' + esc(facTab || 'All factories') + '</div></div></div>' +
+    '<div class="ftabs">' + [''].concat(allFactories()).map(function (f) { return '<button data-ft="' + esc(f) + '" class="' + (f === facTab ? 'on' : '') + '">' + esc(f || 'All') + '</button>'; }).join('') + '</div>' +
+    '<div class="tiles">' + statuses.map(function (s) {
+      var l = mine.filter(function (b) { return b.status === s; });
+      return '<button data-tile="' + s + '">' + s + (facStatus === s ? ' \u2713' : '') + '<b>' + money(sum(l)) + '</b><small>' + l.length + ' bill(s)</small></button>';
+    }).join('') + '</div>' +
+    '<div class="box"><h3>Status by factory</h3><div class="grid"><table class="all"><thead><tr><th>Factory</th>' + statuses.map(function (s) { return '<th class="r">' + s + '</th>'; }).join('') + '</tr></thead><tbody>' +
+    allFactories().map(function (f) {
+      return '<tr data-ft="' + esc(f) + '"><td><b>' + esc(f) + '</b></td>' + statuses.map(function (s) {
+        var l = data.bills.filter(function (b) { return b.factory === f && b.status === s; });
+        return '<td class="r">' + money(sum(l)) + '<div class="muted">' + l.length + ' bill(s)</div></td>';
+      }).join('') + '</tr>';
+    }).join('') + '</tbody></table></div></div>' +
+    '<div class="box"><h3>' + (facStatus || 'All') + ' bills (' + rows.length + ')</h3><div class="grid"><table class="all"><thead><tr><th>Supplier</th><th>Factory</th><th>Bill no</th><th class="r">Amount</th><th>Status</th></tr></thead><tbody>' +
+    rows.map(function (b) {
+      return '<tr><td><a href="#" data-open="' + esc(b.id) + '">' + esc(b.vendor) + '</a></td><td>' + esc(b.factory) + '</td><td>' + esc(b.billNo) + '</td><td class="r">' + money(b.amount) + '</td><td><span class="tag st-' + esc(b.status) + '">' + esc(b.status) + '</span></td></tr>';
+    }).join('') + '</tbody></table></div></div>';
+  each('[data-ft]', function (x) { x.onclick = function () { facTab = x.getAttribute('data-ft'); factoryPage(menu); wireNav(); }; });
+  each('[data-tile]', function (x) { x.onclick = function () { var s = x.getAttribute('data-tile'); facStatus = facStatus === s ? '' : s; factoryPage(menu); wireNav(); }; });
+  each('[data-open]', function (x) { x.onclick = function (e) { e.preventDefault(); view(x.getAttribute('data-open')); }; });
+}
+
+/* ---------- Menu: VAT Calculation moved below Users ---------- */
+function wireNav() { each('[data-nav]', function (x) { x.onclick = function () { go(x.getAttribute('data-nav')); }; }); }
+sideMenu = function (matched) {
+  var waiting = data.bills.filter(function (b) { return isAdvance(b) && (b.status === 'Pending' || b.status === 'Received'); }).length;
+  var groups = [['Overview', [['home', '\ud83c\udfe0', 'Dashboard'], ['analytics', '\ud83d\udcca', 'Analytics']]],
+    ['Bills', [['factory', '\ud83c\udfed', 'All Factory Bills'], ['status', '\ud83d\udccb', 'Bill Status'], ['entry', '\u270f\ufe0f', 'Bill Entry'], ['scans', '\ud83d\udcce', 'Scan Bills']]],
+    ['Money', [['advance', '\ud83d\udcb5', 'Advance Payments', waiting + matched], ['expense', '\ud83d\udcb0', 'My Expenses']]],
+    ['Manage', [['suppliers', '\ud83d\ude9a', 'Suppliers', (data.pendingSuppliers || []).length], ['users', '\ud83d\udc65', 'Users'], ['vat', '\ud83e\uddee', 'VAT Calculation'], ['tds', '\ud83e\uddfe', 'TDS Check']]]];
+  return '<nav class="modes side">' + groups.map(function (g) {
+    return '<div class="grp">' + g[0] + '</div>' + g[1].map(function (m) {
+      return '<button data-nav="' + m[0] + '" class="' + (m[0] === mode ? 'on' : '') + '"><span>' + m[1] + '</span>' + m[2] + (m[3] ? '<span class="badge">' + m[3] + '</span>' : '') + '</button>';
+    }).join('');
+  }).join('') + '</nav>';
+};
+var menuOwnerPage = ownerPage;
+ownerPage = function () {
+  if (mode !== 'tds' && mode !== 'factory') return menuOwnerPage();
+  document.body.classList.add('owner');
+  var menu = sideMenu(advances().reduce(function (t, x) { return t + matches(x).length; }, 0));
+  if (mode === 'tds') tdsPage(menu); else factoryPage(menu);
+  wireNav();
+};
+if (data) render();
+</script>
+<script>
+/* Outstanding balance by supplier: unpaid bills against advance still open */
+var advanceOnly = advancePage;
+advancePage = function () {
+  advanceOnly();
+  var t = {};
+  function row(name) { var k = cleanName(name); return t[k] || (t[k] = { name: name, adv: 0, due: 0 }); }
+  advances().forEach(function (x) { if (x.left) row(x.a.vendor).adv += x.left; });
+  openBills().forEach(function (b) { row(b.vendor).due += b.amount; });
+  var list = Object.keys(t).map(function (k) { return t[k]; }).filter(function (s) { return s.adv; }).sort(function (a, b) { return b.adv - a.adv; });
+  if (!list.length) return;
+  $('app').querySelector('#advbox').insertAdjacentHTML('afterbegin', '<div class="box"><h3>Outstanding balance by supplier</h3><div class="grid"><table class="all"><thead><tr><th>Supplier</th><th class="r">Advance open</th><th class="r">Unpaid bills</th><th class="r">Balance</th></tr></thead><tbody>' +
+    list.map(function (s) {
+      var n = r2(s.due - s.adv);
+      return '<tr><td>' + esc(s.name) + '</td><td class="r">' + taka(s.adv) + '</td><td class="r">' + taka(s.due) + '</td><td class="r"><b>' +
+        (n > 0 ? taka(n) + ' to pay' : n < 0 ? taka(-n) + ' advance left' : 'Settled after matching') + '</b></td></tr>';
+    }).join('') + '</tbody></table></div></div>');
+};
+
+/* MCIL Store sees bill entry only */
+var fullStaffPage = staffPage;
+staffPage = function () {
+  fullStaffPage();
+  if (!/^mcil\s*store$/i.test(String(data.me.name).trim())) return;
+  ['adreq', 'sb'].forEach(function (id) { if ($(id)) $(id).remove(); });
+};
+if (data) render();
+</script>
