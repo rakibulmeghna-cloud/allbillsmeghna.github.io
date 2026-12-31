@@ -2072,13 +2072,18 @@ ownerPage = function () {
   };
   drawDashTasks();
   taskCall('getTasks', []);
+  /* the dashboard shows only the greeting and Todo */
+  var todo = $('dtf').parentNode;
+  Array.prototype.slice.call($('app').children).forEach(function (x) {
+    if (x !== todo && x !== hello && !x.matches('nav')) x.remove();
+  });
 };
 function drawDashTasks() {
   var box = $('dtl');
   if (!box) return;
   if (!tasks) { box.innerHTML = '<p class="muted">' + esc(taskError || 'Loading tasks...') + '</p>'; return; }
   var open = tasks.filter(function (t) { return !t.done; }).sort(function (a, b) { return (a.due || '9999').localeCompare(b.due || '9999'); });
-  box.innerHTML = (taskError ? '<p class="muted">' + esc(taskError) + '</p>' : '') + (open.length ? '<table class="sum">' + open.slice(0, 5).map(function (t) {
+  box.innerHTML = (taskError ? '<p class="muted">' + esc(taskError) + '</p>' : '') + (open.length ? '<table class="sum">' + open.map(function (t) {
     return '<tr><td><b>' + esc(t.name) + '</b>' + (t.due && t.due < today() ? ' <span class="tag soon">LATE</span>' : '') + (t.due ? '<div class="muted">Finish by ' + esc(t.due) + '</div>' : '') + '</td><td><select data-dstage="' + esc(t.id) + '" style="width:auto;margin:0">' +
       STAGES.map(function (x) { return '<option' + (x === t.stage ? ' selected' : '') + '>' + x + '</option>'; }).join('') + '</select></td></tr>';
   }).join('') + '</table>' : '<p class="muted">No open tasks.</p>') + '<p><a href="#" id="dtall">Open full Todo (' + open.length + ' open) \u2192</a></p>';
