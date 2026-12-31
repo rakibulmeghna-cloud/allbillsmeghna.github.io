@@ -363,7 +363,7 @@ function master() {
       return '<tr class="' + (picked[b.id] ? 'sel ' : '') + (boss && dueState(b) === 'late' ? 'late' : '') + '">' + (boss ? '<td><input type="checkbox" data-pick="' + esc(b.id) + '"' + (picked[b.id] ? ' checked' : '') + '></td>' : '') +
         '<td><a href="#" data-open="' + esc(b.id) + '">' + esc(b.vendor) + '</a>' + (isNewSupplier(b.vendor) ? ' <span class="tag soon">NEW SUPPLIER</span>' : '') + small('Bill ' + esc(b.billNo) + ' \u00b7 ' + esc(b.enteredBy)) + '</td><td>' + esc(b.factory) + '</td>' +
         (boss ? '<td class="nw"><b>' + money(b.amount) + '</b></td>' : '') + 
-        '<td><span class="tag st-' + esc(b.status) + '">' + esc(b.status) + '</span>' + (b.status === 'Paid' && b.paidAt ? small(esc(b.paidAt)) : b.status === 'Received' && b.receivedAt ? small(esc(b.receivedAt)) : '') +
+        '<td><span class="tag st-' + esc(b.status) + '">' + esc(b.status) + '</span>' + (b.status === 'Paid' && b.paidAt ? small(esc(b.paidAt)) : '') + (b.receivedAt && (b.status === 'Received' || !boss) ? small((boss ? '' : 'Received by Procurement: ') + esc(b.receivedAt)) : '') +
         (b.payType ? small('Accounts: ' + esc(accountsLabel(b))) : '') + '</td></tr>';
     }).join('') + '</tbody></table></div>' + (rows.length ? '' : '<p class="muted">No bills here.</p>') +
     '<div class="bar"><p style="margin:0 0 8px"><b id="count"></b></p>' + (boss ? '<div class="row"><button id="mr">\u2713 Mark received</button><button class="green" id="mp">\u09f3 Mark paid</button><button id="ac" style="background:#036862">Send to A/C Pay Cheque</button><button class="red" id="md">\ud83d\uddd1 Delete selected</button></div>' : '') + '</div></div>';
@@ -460,7 +460,7 @@ function view(id) {
   var b = find(id), boss = data.me.role === 'owner', d = $('dlg'); d.className = '';
   d.innerHTML = '<h3>' + esc(b.vendor) + ' · ' + money(b.amount) + '</h3><p>' + esc(b.factory) + '<br>Bill no: ' + esc(b.billNo) +
     '<br>Status: <b>' + esc(b.status) + '</b>' + 
-    (b.receivedAt ? '<br>Received: ' + esc(b.receivedAt) : '') + (b.paidAt ? '<br>Paid: ' + esc(b.paidAt) : '') + (b.payType ? '<br>Payment: ' + esc(b.payType) + '<br>Accounts: ' + esc(accountsLabel(b)) : '') +
+    (b.receivedAt ? (boss ? '<br>Received: ' : '<br>Received by Procurement: ') + esc(b.receivedAt) : '') + (b.paidAt ? '<br>Paid: ' + esc(b.paidAt) : '') + (b.payType ? '<br>Payment: ' + esc(b.payType) + '<br>Accounts: ' + esc(accountsLabel(b)) : '') +
     '<br>Entered by ' + esc(b.enteredByName) + ' on ' + esc(b.createdAt) + (b.note ? '<br>Note: ' + esc(b.note) : '') + vatText(b) +
     (b.ownerRemark ? '<br>Owner note: ' + esc(b.ownerRemark) : '') + '</p><div class="row">' +
     b.files.map(function (n, i) { return '<button class="grey" data-scan="' + i + '">View ' + esc(n) + '</button>'; }).join('') +
@@ -1893,5 +1893,14 @@ function newTag(name) { return isNewSupplier(name) ? ' <span class="tag soon">NE
   document.addEventListener('input', check);
   document.addEventListener('focusout', check);
 })();
+if (data) render();
+</script>
+<script>
+/* Only the owner sees the time a bill was received; others see the date */
+var drawBeforeDate = render;
+render = function () {
+  if (data && data.me.role !== 'owner') data.bills.forEach(function (b) { b.receivedAt = String(b.receivedAt || '').slice(0, 10); });
+  return drawBeforeDate.apply(this, arguments);
+};
 if (data) render();
 </script>
