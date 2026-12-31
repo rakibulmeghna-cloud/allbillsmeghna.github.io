@@ -1075,7 +1075,7 @@ if (data) render();
 /* Supplier suggestions: match typed words in any order, and keep one spelling per supplier */
 (function () {
   var box = null, input = null, at = -1;
-  var FIELDS = '#v, #af_v, input[data-c="vendor"]';
+  var ENTRY = '#v, #af_v, input[data-c="vendor"]', FIELDS = ENTRY + ', #q, #sf_to';
   function suppliers() {
     var groups = {}, approved = data && data.suppliers;
     /* with an approved list, only those names are suggested */
@@ -1146,6 +1146,7 @@ if (data) render();
   document.addEventListener('focusout', function (e) {
     if (!e.target.matches || !e.target.matches(FIELDS)) return;
     close();
+    if (!e.target.matches(ENTRY)) return;
     var typed = e.target.value.trim();
     if (typed && data && data.suppliers && data.me.role !== 'owner' && !data.suppliers.some(function (n) { return cleanName(n) === cleanName(typed); })) {
       say('New supplier name. It will go to the owner for approval.');
@@ -1189,7 +1190,7 @@ function suppliersPage(menu) {
     x.onclick = function () {
       var name = x.getAttribute('data-fix'), d = $('dlg'); d.className = '';
       d.innerHTML = '<form id="sf_form"><h3>Correct: ' + esc(name) + '</h3><p class="muted">Type the right name, or choose one from the list. Its bills will be changed to that name.</p>' +
-        '<input id="sf_to" list="sf_list" required autocomplete="off"><datalist id="sf_list">' + approved.filter(function (n) { return n !== name; }).map(function (n) { return '<option value="' + esc(n) + '">'; }).join('') +
+        '<input id="sf_to" required autocomplete="off" placeholder="Type or choose supplier"><datalist id="sf_list">' + approved.filter(function (n) { return n !== name; }).map(function (n) { return '<option value="' + esc(n) + '">'; }).join('') +
         '</datalist><div class="row"><button id="sf_ok">Save</button><button type="button" class="grey" id="sf_x">Cancel</button></div></form>';
       d.showModal();
       $('sf_x').onclick = function () { d.close(); };
@@ -1746,7 +1747,7 @@ function factoryPage(menu) {
     }).join('') + '</tbody></table></div></div>' +
     '<div class="box"><h3>' + (facStatus || 'All') + ' bills (' + rows.length + ')</h3><div class="grid"><table class="all"><thead><tr><th>Supplier</th><th>Factory</th><th>Bill no</th><th class="r">Amount</th><th>Status</th></tr></thead><tbody>' +
     rows.map(function (b) {
-      return '<tr><td><a href="#" data-open="' + esc(b.id) + '">' + esc(b.vendor) + '</a></td><td>' + esc(b.factory) + '</td><td>' + esc(b.billNo) + '</td><td class="r">' + money(b.amount) + '</td><td><span class="tag st-' + esc(b.status) + '">' + esc(b.status) + '</span></td></tr>';
+      return '<tr><td><a href="#" data-open="' + esc(b.id) + '">' + esc(b.vendor) + '</a>' + newTag(b.vendor) + '</td><td>' + esc(b.factory) + '</td><td>' + esc(b.billNo) + '</td><td class="r">' + money(b.amount) + '</td><td><span class="tag st-' + esc(b.status) + '">' + esc(b.status) + '</span></td></tr>';
     }).join('') + '</tbody></table></div></div>';
   each('[data-ft]', function (x) { x.onclick = function () { facTab = x.getAttribute('data-ft'); factoryPage(menu); wireNav(); }; });
   each('[data-tile]', function (x) { x.onclick = function () { var s = x.getAttribute('data-tile'); facStatus = facStatus === s ? '' : s; factoryPage(menu); wireNav(); }; });
@@ -1815,7 +1816,7 @@ staffPage = function () {
   var rows = data.bills.filter(function (b) { return !isAdvance(b) && (b.status === 'Pending' || b.status === 'Received'); });
   $('q').insertAdjacentHTML('beforebegin', '<div class="box"><h3>Send to A/C Pay (' + rows.length + ' unpaid)</h3><div class="grid"><table class="all"><tbody>' +
     rows.map(function (b) {
-      return '<tr><td><input type="checkbox" data-ap="' + esc(b.id) + '"' + (picked[b.id] ? ' checked' : '') + '></td><td>' + esc(b.vendor) + '<div class="muted">Bill ' + esc(b.billNo) + ' \u00b7 ' + esc(b.factory) + '</div></td><td class="nw"><b>' + money(b.amount) + '</b></td></tr>';
+      return '<tr><td><input type="checkbox" data-ap="' + esc(b.id) + '"' + (picked[b.id] ? ' checked' : '') + '></td><td>' + esc(b.vendor) + newTag(b.vendor) + '<div class="muted">Bill ' + esc(b.billNo) + ' \u00b7 ' + esc(b.factory) + '</div></td><td class="nw"><b>' + money(b.amount) + '</b></td></tr>';
     }).join('') + '</tbody></table></div><button id="apsend">Send to A/C Pay Cheque</button></div>');
   each('[data-ap]', function (x) { x.onchange = function () { picked[x.getAttribute('data-ap')] = x.checked; }; });
   $('apsend').onclick = function () {
@@ -1873,4 +1874,24 @@ if (data) render();
     return open.apply(dlg, arguments);
   };
 })();
+</script>
+<style>.newsup{color:#b45309;font-size:14px;margin:-6px 0 10px}input[data-c="vendor"].isnew{background:#fef3c7}</style>
+<script>
+/* New supplier names wait for the owner's approval: say so under the box */
+function newTag(name) { return isNewSupplier(name) ? ' <span class="tag soon">NEW SUPPLIER</span>' : ''; }
+(function () {
+  function check(e) {
+    var x = e.target;
+    if (!x.matches || !x.matches('#v, #af_v, input[data-c="vendor"]') || !data || !data.suppliers) return;
+    var typed = cleanName(x.value);
+    var fresh = !!typed && !data.suppliers.some(function (n) { return cleanName(n) === typed; });
+    if (x.getAttribute('data-c')) { x.classList.toggle('isnew', fresh); return; }
+    var note = x.parentNode.querySelector('.newsup');
+    if (!note) { note = document.createElement('div'); note.className = 'newsup'; x.insertAdjacentElement('afterend', note); }
+    note.textContent = !fresh ? '' : data.me.role === 'owner' ? 'New supplier: it will be added to your supplier list.' : 'New supplier: it will go to the owner for approval.';
+  }
+  document.addEventListener('input', check);
+  document.addEventListener('focusout', check);
+})();
+if (data) render();
 </script>
