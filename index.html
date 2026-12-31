@@ -537,12 +537,33 @@ function yes(s) { return /^(y|yes|1|true|urgent|very urgent)$/i.test(String(s).t
 function gridRow() {
   var tr = document.createElement('tr');
   tr.innerHTML = '<td class="muted"></td>' + COLS.map(function (c) {
+    if (c === 'vat') return '<td><select data-c="vat" style="min-width:130px;margin:0"><option value="">As above</option>' + Object.keys(RATES).map(function (k) { return '<option value="' + k + '">' + RATES[k] + '</option>'; }).join('') + '<option value="none">No TDS</option></select></td>';
     return '<td><input data-c="' + c + '"' + (c === 'urgent' ? ' type="checkbox"' : c === 'dueDate' ? ' type="date"' : '') + '></td>';
-  }).join('') + '<td><input type="file" data-pdf multiple accept="application/pdf,image/jpeg,image/png,image/webp" style="min-width:220px"></td>';
+  }).join('') + '<td class="nw" data-tax></td><td><input type="file" data-pdf multiple accept="application/pdf,image/jpeg,image/png,image/webp" style="min-width:220px"></td>';
   $('gb').appendChild(tr); tr.cells[0].textContent = $('gb').rows.length;
 }
 function cell(r, c) { return $('gb').rows[r].querySelector('[data-c="' + COLS[c] + '"]'); }
-function setCell(r, c, v) { var x = cell(r, c); if (COLS[c] === 'urgent') x.checked = yes(v); else x.value = COLS[c] === 'dueDate' ? readDate(v) : String(v).trim(); }
+function setCell(r, c, v) { var x = cell(r, c); if (COLS[c] === 'urgent') x.checked = yes(v); else x.value = COLS[c] === 'dueDate' ? readDate(v) : COLS[c] === 'vat' ? readVat(v) : String(v).trim(); }
+/* VAT text typed or pasted from Excel: 0, 7.5, 10 */
+function readVat(v) {
+  v = String(v).trim();
+  if (RATES[v] || v === 'none') return v;
+  var n = v.replace(/[%\s]/g, '');
+  return n === '' ? '' : Number(n) === 0 ? 'vat0' : Number(n) === 7.5 ? 'novat75' : Number(n) === 10 ? 'vat10' : '';
+}
+function billNumber(v) { return Number(String(v).replace(/,|৳|tk\.?|\s/gi, '')); }
+/* TDS and payable beside each row, with totals */
+function bulkTax() {
+  var count = 0, tds = 0, pay = 0;
+  gridValues().forEach(function (v, r) {
+    var total = billNumber(v[2]), k = v[5] || $('bvat').value, box = $('gb').rows[r].querySelector('[data-tax]');
+    if (!(total > 0)) { box.innerHTML = ''; return; }
+    var x = k === 'none' ? { tds: 0, pay: total, vat: 0 } : splitTotal(total, k);
+    count++; tds += x.tds; pay += x.pay;
+    box.innerHTML = '<b>' + taka(x.pay) + '</b><div class="muted">VAT ' + taka(x.vat) + ' \u00b7 TDS ' + taka(x.tds) + '</div>';
+  });
+  $('bsum').innerHTML = count ? '<p><b>' + count + ' bill(s) \u00b7 TDS ' + taka(tds) + ' \u00b7 Pay to suppliers ' + taka(pay) + '</b></p>' : '';
+}
 function gridValues() {
   return Array.prototype.map.call($('gb').rows, function (tr, r) {
     return COLS.map(function (n, c) { var x = cell(r, c); return n === 'urgent' ? (x.checked ? 'yes' : '') : x.value; });
@@ -550,10 +571,12 @@ function gridValues() {
 }
 function bulk() {
   var d = $('dlg'), key = 'draft4_' + data.me.name, boss = data.me.role === 'owner'; d.className = 'wide';
-  COLS = ['vendor', 'billNo', 'amount', 'urgent', 'note'];
+  COLS = ['vendor', 'billNo', 'amount', 'urgent', 'note', 'vat'];
   d.innerHTML = '<h3>Add many bills</h3><p class="muted">Type, or copy cells from Excel, click the first box and paste. Column order is as shown. Choose the PDF at the end of each row.</p>' +
     '<select id="bfac">' + data.factories.map(function (f) { return '<option' + (f === factory ? ' selected' : '') + '>' + esc(f) + '</option>'; }).join('') + '</select>' +
-    '<div class="grid"><table><thead><tr><th>#</th><th>Supplier</th><th>Bill no</th><th>Amount</th><th>Urgent</th><th>Note</th><th>PDF scan</th></tr></thead><tbody id="gb"></tbody></table></div>' +
+    '<label>VAT % for all rows (Total bill includes VAT)<select id="bvat">' + Object.keys(RATES).map(function (k) { return '<option value="' + k + '">' + RATES[k] + '</option>'; }).join('') + '<option value="none">No TDS (save the total as it is)</option></select></label>' +
+    '<div class="grid"><table><thead><tr><th>#</th><th>Supplier</th><th>Bill no</th><th>Total bill</th><th>Urgent</th><th>Note</th><th>VAT %</th><th>TDS / Pay</th><th>PDF scan</th></tr></thead><tbody id="gb"></tbody></table></div>' +
+    '<div id="bsum"></div>' +
     '<div id="errs" style="color:#dc2626;max-height:100px;overflow:auto"></div><div class="row"><button id="bs">Save all</button><button class="grey" id="more100">+ 100 rows</button><button class="red" id="clr">Clear</button><button class="grey" id="cl">Close</button></div>';
   for (var i = 0; i < 100; i++) gridRow();
   try {
@@ -566,7 +589,9 @@ function bulk() {
   }
   function clear() { try { localStorage.removeItem(key); } catch (e) {} }
   d.showModal();
-  $('gb').oninput = keep;
+  $('gb').oninput = $('gb').onchange = function () { keep(); bulkTax(); };
+  $('bvat').onchange = bulkTax;
+  bulkTax();
   $('gb').onpaste = function (ev) {
     var text = ev.clipboardData.getData('text'), t = ev.target;
     if (text.indexOf('\t') < 0 && text.trim().indexOf('\n') < 0) return;
@@ -576,7 +601,7 @@ function bulk() {
       while (r0 + i >= $('gb').rows.length) gridRow();
       line.split('\t').forEach(function (v, j) { if (c0 + j < COLS.length) setCell(r0 + i, c0 + j, v); });
     });
-    keep();
+    keep(); bulkTax();
   };
   $('more100').onclick = function () { for (var i = 0; i < 100; i++) gridRow(); };
   $('clr').onclick = function () { if (confirm('Clear all rows?')) { clear(); d.close(); bulk(); } };
@@ -590,8 +615,12 @@ function bulk() {
       scans[r + 1] = picks;
       function col(n) { var i = COLS.indexOf(n); return i < 0 ? '' : v[i]; }
       var o = { row: r + 1, vendor: canonSupplier(v[0]), billNo: v[1], amount: v[2].replace(/,|৳|tk\.?|\s/gi, ''), billDate: today(), dueDate: col('dueDate'), urgent: col('urgent') === 'yes', note: col('note') };
+      var k = v[5] || $('bvat').value, total = Number(o.amount);
+      if (k !== 'none' && total > 0) { var x = splitTotal(total, k); o.amount = String(x.pay); o.vatType = k; o.mains = [x.gross]; }
       rows.push(o);
     });
+    if (!data.me.bulkVat && rows.some(function (o) { return o.vatType; }) &&
+      !confirm('Your server code is old. The amount after TDS will be saved, but VAT and TDS details will NOT be saved. Install the new Code.gs first. Save anyway?')) return;
     function show(list) {
       list.forEach(function (e) { $('gb').rows[e.row - 1].className = 'bad'; });
       $('errs').innerHTML = '<b>Nothing saved. Fix these rows:</b><br>' + list.map(function (e) { return 'Row ' + e.row + ': ' + esc(e.msg); }).join('<br>');
