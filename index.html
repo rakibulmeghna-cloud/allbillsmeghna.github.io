@@ -1829,3 +1829,32 @@ staffPage = function () {
 };
 if (data) render();
 </script>
+<script>
+/* Faster opening: show the last saved screen at once, then update it from the server */
+(function () {
+  var link = document.createElement('link'); link.rel = 'preconnect'; link.href = 'https://script.google.com'; document.head.appendChild(link);
+  function forget() { try { sessionStorage.removeItem('d'); } catch (e) {} }
+  load = function () {
+    if (!data) $('app').innerHTML = '<div class="box">Loading bills...</div>';
+    var asked = token;
+    call('getData', [asked], function (d) {
+      if (token !== asked) return; /* logged out while waiting */
+      data = d;
+      render();
+    });
+  };
+  var draw = render;
+  render = function () {
+    draw.apply(this, arguments);
+    try { sessionStorage.setItem('d', JSON.stringify({ t: token, d: data })); } catch (e) {}
+  };
+  var login = showLogin;
+  showLogin = function () { forget(); login(); };
+  if (!token || data) return;
+  try {
+    var saved = JSON.parse(sessionStorage.getItem('d') || 'null');
+    if (saved && saved.t === token) { data = saved.d; render(); }
+  } catch (e) { data = null; forget(); }
+  if (!data) $('app').innerHTML = '<div class="box">Loading bills...</div>';
+})();
+</script>
