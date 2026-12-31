@@ -2108,3 +2108,23 @@ function drawDashTasks() {
 }
 if (data) render();
 </script>
+<script>
+/* Owner can edit any bill, and sees its edit history */
+var viewBeforeHistory = view;
+view = function (id) {
+  viewBeforeHistory(id);
+  if (data.me.role !== 'owner') return;
+  var b = find(id), d = $('dlg'), row = $('cl').parentNode;
+  if (!$('ed')) {
+    row.insertAdjacentHTML('afterbegin', '<button id="ed">Edit</button>');
+    $('ed').onclick = function () { d.close(); editBill(b); };
+  }
+  row.insertAdjacentHTML('beforebegin', '<div id="hist" class="muted">Loading edit history...</div>');
+  var box = $('hist');
+  call('getHistory', [token, id], function (list) {
+    box.innerHTML = '<details' + (list.length ? ' open' : '') + '><summary><b>Edit history (' + list.length + ')</b></summary>' + list.map(function (h) {
+      return '<p><b>' + esc(h.at) + '</b> \u00b7 ' + esc(h.by) + '<br>' + esc(h.change) + '</p>';
+    }).join('') + '</details>';
+  }, function () { box.textContent = 'Edit history needs the new Code.gs.'; });
+};
+</script>
