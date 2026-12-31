@@ -1977,3 +1977,13 @@ body.owner.plain .entry>*{font-size:18px;padding:22px;border-radius:16px}
 })();
 if (data) render();
 </script>
+<script>
+/* Advance payment button: among factory users, only Sabbir has it */
+var staffBeforeAdvance = staffPage;
+staffPage = function () {
+  staffBeforeAdvance();
+  var me = data.me;
+  if (!me.canPay && !/sabbir/i.test(me.name + ' ' + (me.username || '')) && $('adreq')) $('adreq').remove();
+};
+if (data) render();
+</script>
