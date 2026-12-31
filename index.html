@@ -1858,3 +1858,33 @@ if (data) render();
   if (!data) $('app').innerHTML = '<div class="box">Loading bills...</div>';
 })();
 </script>
+<script>
+/* Supplier name is chosen from a dropdown; a new name can still be typed */
+(function () {
+  var dlg = $('dlg'), open = dlg.showModal;
+  dlg.showModal = function () {
+    var input = dlg.querySelector('#v, #af_v'), number = dlg.querySelector('#n, #af_n');
+    if (number) number.autocomplete = 'off';
+    if (input && data && data.suppliers) {
+      var names = data.suppliers.slice().sort(function (a, b) { return a.localeCompare(b); });
+      var current = input.value ? canonSupplier(input.value) : '', listed = names.indexOf(current) >= 0, fresh = !!current && !listed;
+      var pick = document.createElement('select');
+      pick.id = 'vpick'; pick.required = true;
+      pick.innerHTML = '<option value="">Choose supplier</option>' + names.map(function (n, i) { return '<option value="' + i + '">' + esc(n) + '</option>'; }).join('') +
+        '<option value="new">+ New supplier name</option>';
+      pick.value = listed ? String(names.indexOf(current)) : fresh ? 'new' : '';
+      if (listed) input.value = current;
+      input.parentNode.insertBefore(pick, input);
+      function show(on) { input.style.display = on ? '' : 'none'; input.required = on; input.placeholder = 'Type the new supplier name'; }
+      show(fresh);
+      pick.onchange = function () {
+        var isNew = pick.value === 'new';
+        input.value = isNew || pick.value === '' ? '' : names[pick.value];
+        show(isNew);
+        if (isNew) input.focus();
+      };
+    }
+    return open.apply(dlg, arguments);
+  };
+})();
+</script>
