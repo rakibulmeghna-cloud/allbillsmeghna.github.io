@@ -1102,17 +1102,17 @@ if (data) render();
     x.dispatchEvent(new Event('input', { bubbles: true }));
     close();
   }
-  function open(x) {
+  function open(x, all) {
     close(); input = x;
-    var words = x.value.toLowerCase().split(/\s+/).filter(Boolean);
-    if (!words.length) return;
+    var words = all ? [] : x.value.toLowerCase().split(/\s+/).filter(Boolean);
     var list = suppliers().filter(function (g) {
       var all = Object.keys(g.names).join(' ').toLowerCase();
       return words.every(function (w) { return all.indexOf(w) >= 0; });
-    }).slice(0, 8);
-    if (!list.length || (list.length === 1 && list[0].name === x.value)) return;
+    }).sort(function (a, b) { return a.name.localeCompare(b.name); });
+    if (!list.length || (words.length && list.length === 1 && list[0].name === x.value)) return;
     var r = x.getBoundingClientRect();
     box = document.createElement('div'); box.className = 'sugg';
+    box.onmousedown = function (e) { e.preventDefault(); }; /* keeps the list open while scrolling it */
     list.forEach(function (g) {
       var row = document.createElement('div'); row.textContent = g.name;
       row.onmousedown = function (e) { e.preventDefault(); pick(g.name); };
@@ -1128,6 +1128,9 @@ if (data) render();
   document.addEventListener('input', function (e) {
     if (e.target.matches(FIELDS)) { e.target.autocomplete = 'off'; open(e.target); }
   });
+  function showAll(e) { if (e.target.matches && e.target.matches(FIELDS)) open(e.target, true); }
+  document.addEventListener('focusin', showAll);
+  document.addEventListener('click', showAll);
   document.addEventListener('keydown', function (e) {
     if (!box) return;
     var rows = box.children;
@@ -1858,32 +1861,15 @@ if (data) render();
   if (!data) $('app').innerHTML = '<div class="box">Loading bills...</div>';
 })();
 </script>
+<style>#v,#af_v{padding-right:34px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23036862' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 12px center}</style>
 <script>
-/* Supplier name is chosen from a dropdown; a new name can still be typed */
 (function () {
   var dlg = $('dlg'), open = dlg.showModal;
   dlg.showModal = function () {
-    var input = dlg.querySelector('#v, #af_v'), number = dlg.querySelector('#n, #af_n');
+    var number = dlg.querySelector('#n, #af_n');
     if (number) number.autocomplete = 'off';
-    if (input && data && data.suppliers) {
-      var names = data.suppliers.slice().sort(function (a, b) { return a.localeCompare(b); });
-      var current = input.value ? canonSupplier(input.value) : '', listed = names.indexOf(current) >= 0, fresh = !!current && !listed;
-      var pick = document.createElement('select');
-      pick.id = 'vpick'; pick.required = true;
-      pick.innerHTML = '<option value="">Choose supplier</option>' + names.map(function (n, i) { return '<option value="' + i + '">' + esc(n) + '</option>'; }).join('') +
-        '<option value="new">+ New supplier name</option>';
-      pick.value = listed ? String(names.indexOf(current)) : fresh ? 'new' : '';
-      if (listed) input.value = current;
-      input.parentNode.insertBefore(pick, input);
-      function show(on) { input.style.display = on ? '' : 'none'; input.required = on; input.placeholder = 'Type the new supplier name'; }
-      show(fresh);
-      pick.onchange = function () {
-        var isNew = pick.value === 'new';
-        input.value = isNew || pick.value === '' ? '' : names[pick.value];
-        show(isNew);
-        if (isNew) input.focus();
-      };
-    }
+    var name = dlg.querySelector('#v, #af_v');
+    if (name) { name.autocomplete = 'off'; name.placeholder = 'Type or choose supplier'; }
     return open.apply(dlg, arguments);
   };
 })();
