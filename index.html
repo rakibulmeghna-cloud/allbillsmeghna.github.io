@@ -1628,7 +1628,7 @@ function askPair(p, n, of, answer) {
 }
 var baseCall = call;
 call = function (fn, args, ok, fail) {
-  if (fn !== 'sendToAccounts') return baseCall(fn, args, ok, fail);
+  if (fn !== 'sendToAccounts' || data.me.role !== 'owner') return baseCall(fn, args, ok, fail);
   var ids = args[1], pairs = advancePairs(ids), approved = [], i = 0;
   if (!pairs.length) return baseCall(fn, args, ok, fail);
   function stop() { if (fail) fail(); if ($('toac')) $('toac').disabled = false; load(); }
@@ -1799,6 +1799,33 @@ staffPage = function () {
   fullStaffPage();
   if (!/^mcil\s*store$/i.test(String(data.me.name).trim())) return;
   ['adreq', 'sb'].forEach(function (id) { if ($(id)) $(id).remove(); });
+};
+if (data) render();
+</script>
+<script>
+/* A/C Pay box for users the server allows (data.me.canPay); entry-only users see bill entry only */
+var staffBeforePay = staffPage;
+staffPage = function () {
+  staffBeforePay();
+  if (data.me.entryOnly) ['adreq', 'sb'].forEach(function (id) { if ($(id)) $(id).remove(); });
+  if (!data.me.canPay) return;
+  var rows = data.bills.filter(function (b) { return !isAdvance(b) && (b.status === 'Pending' || b.status === 'Received'); });
+  $('q').insertAdjacentHTML('beforebegin', '<div class="box"><h3>Send to A/C Pay (' + rows.length + ' unpaid)</h3><div class="grid"><table class="all"><tbody>' +
+    rows.map(function (b) {
+      return '<tr><td><input type="checkbox" data-ap="' + esc(b.id) + '"' + (picked[b.id] ? ' checked' : '') + '></td><td>' + esc(b.vendor) + '<div class="muted">Bill ' + esc(b.billNo) + ' \u00b7 ' + esc(b.factory) + '</div></td><td class="nw"><b>' + money(b.amount) + '</b></td></tr>';
+    }).join('') + '</tbody></table></div><button id="apsend">Send to A/C Pay Cheque</button></div>');
+  each('[data-ap]', function (x) { x.onchange = function () { picked[x.getAttribute('data-ap')] = x.checked; }; });
+  $('apsend').onclick = function () {
+    var c = rows.filter(function (b) { return picked[b.id]; }), button = this;
+    if (!c.length) return say('Tick the bills first.');
+    if (!confirm('Send ' + c.length + ' bill(s), total ' + money(sum(c)) + ', to A/C Pay?')) return;
+    button.disabled = true; say('Saving...');
+    call('sendToAccounts', [token, c.map(function (b) { return b.id; })], function (n) {
+      picked = {}; load();
+      if (n < c.length) alert(n + ' sent. ' + (c.length - n) + ' not sent: an advance with the same supplier and amount may be open. Ask the owner to approve it.');
+      else say(n + ' bills sent to Accounts.');
+    }, function () { button.disabled = false; });
+  };
 };
 if (data) render();
 </script>
