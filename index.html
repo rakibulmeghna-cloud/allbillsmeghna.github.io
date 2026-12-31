@@ -1904,3 +1904,76 @@ render = function () {
 };
 if (data) render();
 </script>
+<style>
+/* One modern, moving look for every user */
+@keyframes up{from{opacity:0;transform:translateY(14px)}}
+main.enter>*{animation:up .4s ease backwards}
+main.enter>:nth-child(2){animation-delay:.05s}main.enter>:nth-child(3){animation-delay:.1s}main.enter>:nth-child(4){animation-delay:.15s}main.enter>:nth-child(n+5){animation-delay:.2s}
+body.owner button,body.owner .file{transition:transform .15s,box-shadow .2s,filter .15s}
+body.owner button:active:not(:disabled){transform:scale(.97)}
+body.owner .box{transition:box-shadow .2s}body.owner .box:hover{box-shadow:0 8px 24px #0f172a1c}
+body.owner .all tbody tr{transition:background .15s}body.owner .all tbody tr:hover{background:#eef8f6}
+body.owner input:focus,body.owner select:focus,body.owner textarea:focus{outline:0;border-color:#036862;box-shadow:0 0 0 3px #03686226}
+@keyframes fade{from{opacity:0}}dialog[open]{animation:fade .25s ease;box-shadow:0 24px 60px #0004}dialog::backdrop{background:#02201e66;backdrop-filter:blur(3px)}
+#msg{animation:up .25s ease}
+body.owner.plain .tiles button{border-top:0;color:#fff;background:linear-gradient(135deg,#036862,#14a89a)}
+body.owner.plain .tiles button small{color:#fff}
+body.owner.plain .tiles button:nth-child(5n+2){background:linear-gradient(135deg,#b45309,#d97706)}
+body.owner.plain .tiles button:nth-child(5n+3){background:linear-gradient(135deg,#1d4ed8,#3b82f6)}
+body.owner.plain .tiles button:nth-child(5n+4){background:linear-gradient(135deg,#7e22ce,#a855f7)}
+body.owner.plain .tiles button:nth-child(5n+5){background:linear-gradient(135deg,#15803d,#16a34a)}
+body.owner.plain .tiles button.on{box-shadow:0 0 0 4px #0f172a55}
+body.owner.plain .entry>*{font-size:18px;padding:22px;border-radius:16px}
+@media (max-width:600px){
+  main,body.owner main{padding:10px}
+  header{flex-wrap:wrap;padding:8px 10px}header #title{font-size:15px}
+  body.owner .hello{padding:14px}.hello h2{font-size:20px}
+  body.owner.plain .tiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+  body.owner .tiles b{font-size:20px}
+  .entry{grid-template-columns:1fr 1fr;gap:8px}body.owner.plain .entry>*{font-size:15px;padding:14px 8px}
+  .all{font-size:13px}.all th,.all td{padding:7px 4px}
+}
+@media (prefers-reduced-motion:reduce){main.enter>*,dialog[open],#msg{animation:none}}
+</style>
+<script>
+(function () {
+  var shown = '', filter = '';
+  var draw = render;
+  render = function () {
+    draw.apply(this, arguments);
+    if (!data) return;
+    var role = data.me.role;
+    document.body.classList.add('owner');
+    document.body.classList.toggle('plain', role !== 'owner');
+    if (role !== 'owner') {
+      var hour = new Date(Date.now() + 6 * 3600000).getUTCHours();
+      $('app').insertAdjacentHTML('afterbegin', '<div class="hello"><div><h2>Good ' + (hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : 'evening') + ', ' + esc(data.me.name) + '</h2><div class="muted">' +
+        (role === 'accounts' ? 'Accounts' : esc((data.factories || []).join(', '))) + '</div></div></div>');
+    }
+    /* factory users: tap Pending or Received to see those bills */
+    if (role === 'staff') {
+      var tiles = $('app').querySelectorAll('.tiles button');
+      [[1, 'Pending'], [2, 'Received']].forEach(function (t) {
+        var x = tiles[t[0]];
+        if (!x) return;
+        x.style.cursor = 'pointer'; x.classList.toggle('on', filter === t[1]);
+        x.onclick = function () {
+          filter = filter === t[1] ? '' : t[1]; stf = filter; list();
+          Array.prototype.forEach.call(tiles, function (o) { o.classList.remove('on'); });
+          x.classList.toggle('on', filter === t[1]);
+          $('list').scrollIntoView({ behavior: 'smooth' });
+        };
+      });
+      if (filter) { stf = filter; list(); }
+    }
+    /* animate only when the page changes, not on every refresh */
+    var key = role + mode + (role === 'accounts' ? acTab : '');
+    $('app').classList.toggle('enter', key !== shown);
+    if (key !== shown) setTimeout(function () { $('app').classList.remove('enter'); }, 900);
+    shown = key;
+  };
+  var login = showLogin;
+  showLogin = function () { shown = ''; filter = ''; document.body.classList.remove('owner', 'plain'); $('app').classList.remove('enter'); login(); };
+})();
+if (data) render();
+</script>
