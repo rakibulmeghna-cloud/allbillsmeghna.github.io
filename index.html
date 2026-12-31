@@ -653,7 +653,7 @@ function scanBox() {
   });
 }
 if (token) load(); else showLogin();
-setInterval(function () { if (token && data && mode !== 'vat' && !($('box') && $('box').innerHTML) && !$('dlg').open && document.activeElement.id !== 'q') load(); }, 120000);
+setInterval(function () { if (token && data && mode !== 'vat' && mode !== 'todo' && !($('box') && $('box').innerHTML) && !$('dlg').open && document.activeElement.id !== 'q') load(); }, 120000);
 </script><script>
 /* Accounts dashboard and advance entry. Replaces the old accountsPage(). */
 function isAdvance(b) { return /^ADVANCE(:|$)/.test(b.note); }
@@ -1758,7 +1758,7 @@ function factoryPage(menu) {
 function wireNav() { each('[data-nav]', function (x) { x.onclick = function () { go(x.getAttribute('data-nav')); }; }); }
 sideMenu = function (matched) {
   var waiting = data.bills.filter(function (b) { return isAdvance(b) && (b.status === 'Pending' || b.status === 'Received'); }).length;
-  var groups = [['Overview', [['home', '\ud83c\udfe0', 'Dashboard'], ['analytics', '\ud83d\udcca', 'Analytics']]],
+  var groups = [['Overview', [['home', '\ud83c\udfe0', 'Dashboard'], ['todo', '\u2705', 'Todo'], ['analytics', '\ud83d\udcca', 'Analytics']]],
     ['Bills', [['factory', '\ud83c\udfed', 'All Factory Bills'], ['status', '\ud83d\udccb', 'Bill Status'], ['entry', '\u270f\ufe0f', 'Bill Entry'], ['scans', '\ud83d\udcce', 'Scan Bills']]],
     ['Money', [['advance', '\ud83d\udcb5', 'Advance Payments', waiting + matched], ['expense', '\ud83d\udcb0', 'My Expenses']]],
     ['Manage', [['suppliers', '\ud83d\ude9a', 'Suppliers', (data.pendingSuppliers || []).length], ['users', '\ud83d\udc65', 'Users'], ['vat', '\ud83e\uddee', 'VAT Calculation'], ['tds', '\ud83e\uddfe', 'TDS Check']]]];
@@ -1770,10 +1770,10 @@ sideMenu = function (matched) {
 };
 var menuOwnerPage = ownerPage;
 ownerPage = function () {
-  if (mode !== 'tds' && mode !== 'factory') return menuOwnerPage();
+  if (mode !== 'tds' && mode !== 'factory' && mode !== 'todo') return menuOwnerPage();
   document.body.classList.add('owner');
   var menu = sideMenu(advances().reduce(function (t, x) { return t + matches(x).length; }, 0));
-  if (mode === 'tds') tdsPage(menu); else factoryPage(menu);
+  if (mode === 'tds') tdsPage(menu); else if (mode === 'todo') todoPage(menu); else factoryPage(menu);
   wireNav();
 };
 if (data) render();
@@ -1985,5 +1985,70 @@ staffPage = function () {
   var me = data.me;
   if (!me.canPay && !/sabbir/i.test(me.name + ' ' + (me.username || '')) && $('adreq')) $('adreq').remove();
 };
+if (data) render();
+</script>
+<style>
+.task{border-left:6px solid #036862}.task.late{border-left-color:#c62828}
+.steps{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+body.owner .steps button{flex:1 1 140px;background:#eef2f6;color:#475569;border:2px solid transparent}
+body.owner .steps button.past{background:#d5efeb;color:#036862}
+body.owner .steps button.on{background:#036862;color:#fff}
+.line{margin:8px 0 0;padding-left:16px;border-left:3px solid #d5efeb;list-style:none}.line li{padding:3px 0;font-size:14px}
+</style>
+<script>
+/* ---------- Todo: owner's task manager ---------- */
+var STAGES = ['Quotation Collection', 'Team Approval', 'Paid', 'On Processing'];
+var tasks = null, taskError = '', taskName = '', taskDue = '', taskFor = '';
+function taskCall(fn, args, after) {
+  var asked = token;
+  call(fn, [asked].concat(args), function (list) {
+    if (asked !== token) return;
+    tasks = list; taskFor = asked; taskError = '';
+    if (after) after();
+    if (mode === 'todo') drawTasks();
+  }, function () { taskError = 'Could not reach your task list. Install the new Code.gs in Apps Script, then press Try again.'; if (mode === 'todo') drawTasks(); });
+}
+function todoPage(menu) {
+  if (taskFor !== token) tasks = null;
+  $('app').innerHTML = menu + '<div class="hello"><div><h2>Todo</h2><div class="muted">Your items and work, step by step</div></div></div>' +
+    '<form id="tf" class="box"><label>Item or work name<input id="tn" required maxlength="120" autocomplete="off" value="' + esc(taskName) + '"></label>' +
+    '<label>Finish by (optional)<input id="td" type="date" value="' + esc(taskDue) + '"></label><button id="ta">+ Add task</button></form><div id="tl"></div>';
+  $('tn').oninput = function () { taskName = this.value; };
+  $('td').onchange = function () { taskDue = this.value; };
+  $('tf').onsubmit = function (e) {
+    e.preventDefault();
+    if (!$('tn').value.trim()) return;
+    var button = $('ta'); button.disabled = true;
+    taskCall('addTask', [{ name: $('tn').value, due: $('td').value }], function () { taskName = taskDue = ''; if ($('tf')) $('tf').reset(); });
+    setTimeout(function () { button.disabled = false; }, 3000);
+  };
+  drawTasks();
+  taskCall('getTasks', []);
+}
+function drawTasks() {
+  var box = $('tl');
+  if (!box) return;
+  var error = taskError ? '<div class="box alert">' + esc(taskError) + ' <button id="tr">Try again</button></div>' : '';
+  if (!tasks) { box.innerHTML = error || '<div class="box muted">Loading tasks...</div>'; }
+  else {
+    var card = function (t) {
+      var at = STAGES.indexOf(t.stage), late = !t.done && t.due && t.due < today();
+      return '<div class="box task' + (late ? ' late' : '') + '"><b>' + esc(t.name) + '</b>' + (late ? ' <span class="tag soon">LATE</span>' : '') +
+        '<div class="muted">Added ' + esc(t.createdAt) + (t.due ? ' \u00b7 Finish by ' + esc(t.due) : '') + '</div>' +
+        '<div class="steps">' + STAGES.map(function (s, i) { return '<button data-task="' + esc(t.id) + '" data-stage="' + s + '" class="' + (i === at ? 'on' : i < at ? 'past' : '') + '">' + s + '</button>'; }).join('') + '</div>' +
+        '<details><summary>Timeline (' + t.history.length + ')</summary><ul class="line">' + t.history.map(function (h) { return '<li><b>' + esc(h.what) + '</b> \u00b7 ' + esc(h.at) + '</li>'; }).join('') + '</ul></details>' +
+        '<div class="row"><button data-done="' + esc(t.id) + '">' + (t.done ? 'Open again' : '\u2713 Mark done') + '</button><button class="grey" data-del="' + esc(t.id) + '">Delete</button></div></div>';
+    };
+    var open = tasks.filter(function (t) { return !t.done; }).sort(function (a, b) { return (a.due || '9999').localeCompare(b.due || '9999'); });
+    var done = tasks.filter(function (t) { return t.done; });
+    box.innerHTML = error + (open.map(card).join('') || '<div class="box muted">No open tasks.</div>') +
+      (done.length ? '<details><summary><b>Done (' + done.length + ')</b></summary>' + done.map(card).join('') + '</details>' : '');
+    var find1 = function (id) { return tasks.filter(function (t) { return t.id === id; })[0]; };
+    each('[data-stage]', function (x) { x.onclick = function () { taskCall('updateTask', [x.getAttribute('data-task'), { stage: x.getAttribute('data-stage') }]); }; });
+    each('[data-done]', function (x) { x.onclick = function () { var id = x.getAttribute('data-done'); taskCall('updateTask', [id, { done: !find1(id).done }]); }; });
+    each('[data-del]', function (x) { x.onclick = function () { var id = x.getAttribute('data-del'); if (confirm('Delete "' + find1(id).name + '"?')) taskCall('deleteTask', [id]); }; });
+  }
+  if ($('tr')) $('tr').onclick = function () { taskCall('getTasks', []); };
+}
 if (data) render();
 </script>
