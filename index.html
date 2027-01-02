@@ -2034,8 +2034,8 @@ function taskCall(fn, args, after) {
     if (asked !== token) return;
     tasks = list; taskFor = asked; taskError = '';
     if (after) after();
-    if (mode === 'todo') drawTasks(); else if (mode === 'home') drawDashTasks();
-  }, function () { taskError = 'Could not reach your task list. Install the new Code.gs in Apps Script, then press Try again.'; if (mode === 'todo') drawTasks(); else if (mode === 'home') drawDashTasks(); });
+    if (mode === 'todo') drawTasks(); drawDashTasks();
+  }, function () { taskError = 'Could not reach your task list. Install the new Code.gs in Apps Script, then press Try again.'; if (mode === 'todo') drawTasks(); drawDashTasks(); });
 }
 function todoPage(menu) {
   if (taskFor !== token) tasks = null;
@@ -2082,18 +2082,35 @@ function drawTasks() {
 if (data) render();
 </script>
 <script>
-/* Todo list on the owner's dashboard; new tasks are entered on the Todo tab */
-var pageBeforeDash = ownerPage;
-ownerPage = function () {
-  pageBeforeDash();
-  if (mode !== 'home') return;
-  var hello = $('app').querySelector('.hello');
-  if (!hello) return;
+/* Todo bar on the right of every owner page; new tasks are entered on the Todo tab */
+var todoData = null;
+var drawBeforeBar = render;
+render = function () {
+  drawBeforeBar.apply(this, arguments);
+  if (!data || data.me.role !== 'owner') return removeTodoBar();
+  if (!$('todobar')) {
+    var bar = document.createElement('aside');
+    bar.id = 'todobar';
+    bar.innerHTML = '<div class="tb-head"><b>\u2705 Todo</b><button id="tb-close" aria-label="Close Todo">\u2715</button></div><div id="dtl"></div>';
+    var button = document.createElement('button');
+    button.id = 'todobtn'; button.textContent = '\u2705 Todo';
+    document.body.appendChild(bar); document.body.appendChild(button);
+    button.onclick = function () { bar.classList.toggle('open'); };
+    $('tb-close').onclick = function () { bar.classList.remove('open'); };
+  }
+  document.body.classList.add('todo-dock');
+  document.body.style.setProperty('--head', document.querySelector('header').offsetHeight + 'px');
   if (taskFor !== token) tasks = null;
-  hello.insertAdjacentHTML('afterend', '<div class="box"><h3>\u2705 Todo</h3><div id="dtl"></div></div>');
   drawDashTasks();
-  taskCall('getTasks', []);
+  if (todoData !== data) { todoData = data; taskCall('getTasks', []); }
 };
+function removeTodoBar() {
+  ['todobar', 'todobtn'].forEach(function (id) { if ($(id)) $(id).remove(); });
+  document.body.classList.remove('todo-dock');
+  todoData = null;
+}
+var loginBeforeBar = showLogin;
+showLogin = function () { removeTodoBar(); loginBeforeBar(); };
 function drawDashTasks() {
   var box = $('dtl');
   if (!box) return;
@@ -2161,3 +2178,17 @@ view = function (id) {
 };
 if (data) render();
 </script>
+<style>
+#todobar{position:fixed;right:0;top:var(--head,64px);bottom:0;width:290px;background:#fff;border-left:1px solid #e2e8f0;padding:12px;overflow:auto;z-index:20;box-shadow:-6px 0 20px #0f172a14}
+.tb-head{display:flex;justify-content:space-between;align-items:center;font-size:18px;margin-bottom:8px}
+#todobar table,#todobar tbody,#todobar tr,#todobar td{display:block;width:auto}
+#todobar tr{border-bottom:1px solid #e2e8f0;padding:8px 0}#todobar td{border:0;padding:2px 0;text-align:left;white-space:normal}
+#todobar select{width:100%!important;font-size:14px;padding:6px}
+#todobtn,body.owner #tb-close{display:none}
+@media (min-width:1300px){body.todo-dock{padding-right:290px}body.todo-dock header{margin-right:-290px}}
+@media (max-width:1299px){
+  #todobar{transform:translateX(105%);transition:transform .25s;width:min(300px,88vw)}#todobar.open{transform:none}
+  body.owner #tb-close{display:inline-block}
+  #todobtn{display:block;position:fixed;right:14px;bottom:14px;z-index:19;border-radius:999px;padding:12px 18px;background:#036862;color:#fff;border:0;box-shadow:0 6px 18px #0005}
+}
+</style>
