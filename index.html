@@ -1442,20 +1442,24 @@ var vatRows = {}, vatTab = 'vat0';
 function two(n) { return money(Math.round(n * 100) / 100); }
 function vatNumbers(k) { return (vatRows[k] || []).map(function (v) { return Number(String(v).replace(/,/g, '')) || 0; }); }
 function vatResult(k) {
-  var x = vatSums(k, vatNumbers(k));
-  return [['Total', x.total], ['5%', x.less], ['VAT ' + x.rate + '%', x.vat], ['Payable Amount', x.payable]];
+  /* same rule as a bill: the entered amount includes VAT; take VAT out first, then 5% TDS */
+  function c(n) { return Math.round((n + Number.EPSILON) * 100) / 100; }
+  var total = vatNumbers(k).reduce(function (t, n) { return t + n; }, 0), rate = VAT[k][1];
+  var gross = c(total * 100 / (100 + rate)), vat = c(gross * rate / 100), pay = vatSums(k, [gross]).payable;
+  return [['Total bill (VAT included)', c(gross + vat)], ['VAT ' + rate + '% (separated first)', vat], ['Gross amount', gross],
+    ['TDS 5% of gross', c(gross + vat - pay)], ['Payable Amount', pay]];
 }
 function vatPage(menu) {
   $('app').innerHTML = menu + '<div class="hello"><h2>VAT Calculation</h2><button id="vat_xl">\u2b07 Download Excel</button></div><div class="vtabs">' + Object.keys(VAT).map(function (k) {
     return '<button data-tab="' + k + '" class="' + (k === vatTab ? 'on' : '') + '">' + VAT[k][0] + '</button>';
   }).join('') + '</div><div class="vats">' + [vatTab].map(function (k) {
     var inputs = '';
-    for (var i = 0; i < 10; i++) inputs += '<input inputmode="decimal" data-vat="' + k + '" data-i="' + i + '" placeholder="Main amount ' + (i + 1) + '" value="' + esc((vatRows[k] || [])[i] || '') + '">';
+    for (var i = 0; i < 10; i++) inputs += '<input inputmode="decimal" data-vat="' + k + '" data-i="' + i + '" placeholder="Bill amount ' + (i + 1) + '" value="' + esc((vatRows[k] || [])[i] || '') + '">';
     return '<div class="box">' + inputs + '<table data-sum="' + k + '"></table><button class="grey" data-clear="' + k + '">Clear</button></div>';
   }).join('') + '</div>';
   function show(k) {
     document.querySelector('[data-sum="' + k + '"]').innerHTML = vatResult(k).map(function (r, i) {
-      return '<tr' + (i === 3 ? ' class="pay"' : '') + '><td>' + r[0] + '</td><td>' + two(r[1]) + '</td></tr>';
+      return '<tr' + (r[0] === 'Payable Amount' ? ' class="pay"' : '') + '><td>' + r[0] + '</td><td>' + two(r[1]) + '</td></tr>';
     }).join('');
   }
   show(vatTab);
@@ -1473,8 +1477,8 @@ function vatPage(menu) {
   $('vat_xl').onclick = function () {
     var keys = [vatTab], table = [[]];
     keys.forEach(function (k) { table[0].push(VAT[k][0], ''); });
-    for (var i = 0; i < 10; i++) table.push([].concat.apply([], keys.map(function (k) { return ['Main amount', vatNumbers(k)[i] || '']; })));
-    for (var r = 0; r < 4; r++) table.push([].concat.apply([], keys.map(function (k) { var x = vatResult(k)[r]; return [x[0], Math.round(x[1] * 100) / 100]; })));
+    for (var i = 0; i < 10; i++) table.push([].concat.apply([], keys.map(function (k) { return ['Bill amount', vatNumbers(k)[i] || '']; })));
+    for (var r = 0; r < 5; r++) table.push([].concat.apply([], keys.map(function (k) { var x = vatResult(k)[r]; return [x[0], Math.round(x[1] * 100) / 100]; })));
     var a = document.createElement('a');
     a.href = URL.createObjectURL(xlsx(table)); a.download = VAT[vatTab][0] + ' ' + today() + '.xlsx';
     document.body.appendChild(a); a.click(); a.remove();
