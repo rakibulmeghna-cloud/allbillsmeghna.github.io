@@ -2318,3 +2318,11 @@ var loginBeforePop = showLogin;
 showLogin = function () { if (pop) pop.close(); document.body.classList.remove('todo-pinned'); loginBeforePop(); };
 if (data) render();
 </script>
+<script>
+/* Only the owner can change a bill; other users enter bills */
+var viewBeforeOwnerOnly = view;
+view = function (id) {
+  viewBeforeOwnerOnly(id);
+  if (data.me.role !== 'owner' && $('ed')) $('ed').remove();
+};
+</script>
