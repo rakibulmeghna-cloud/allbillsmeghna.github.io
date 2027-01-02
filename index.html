@@ -574,8 +574,8 @@ function bulk() {
   COLS = ['vendor', 'billNo', 'amount', 'urgent', 'note', 'vat'];
   d.innerHTML = '<h3>Add many bills</h3><p class="muted">Type, or copy cells from Excel, click the first box and paste. Column order is as shown. Choose the PDF at the end of each row.</p>' +
     '<select id="bfac">' + data.factories.map(function (f) { return '<option' + (f === factory ? ' selected' : '') + '>' + esc(f) + '</option>'; }).join('') + '</select>' +
-    '<label>VAT % for all rows (bill amount is without VAT)<select id="bvat">' + Object.keys(RATES).map(function (k) { return '<option value="' + k + '">' + RATES[k] + '</option>'; }).join('') + '<option value="none">No TDS (save the total as it is)</option></select></label>' +
-    '<div class="grid"><table><thead><tr><th>#</th><th>Supplier</th><th>Bill no</th><th>Bill amount</th><th>Urgent</th><th>Note</th><th>VAT %</th><th>TDS / Pay</th><th>PDF scan</th></tr></thead><tbody id="gb"></tbody></table></div>' +
+    '<label>VAT % for all rows (Total bill includes VAT)<select id="bvat">' + Object.keys(RATES).map(function (k) { return '<option value="' + k + '">' + RATES[k] + '</option>'; }).join('') + '<option value="none">No TDS (save the total as it is)</option></select></label>' +
+    '<div class="grid"><table><thead><tr><th>#</th><th>Supplier</th><th>Bill no</th><th>Total bill</th><th>Urgent</th><th>Note</th><th>VAT %</th><th>TDS / Pay</th><th>PDF scan</th></tr></thead><tbody id="gb"></tbody></table></div>' +
     '<div id="bsum"></div>' +
     '<div id="errs" style="color:#dc2626;max-height:100px;overflow:auto"></div><div class="row"><button id="bs">Save all</button><button class="grey" id="more100">+ 100 rows</button><button class="red" id="clr">Clear</button><button class="grey" id="cl">Close</button></div>';
   for (var i = 0; i < 100; i++) gridRow();
@@ -1442,20 +1442,24 @@ var vatRows = {}, vatTab = 'vat0';
 function two(n) { return money(Math.round(n * 100) / 100); }
 function vatNumbers(k) { return (vatRows[k] || []).map(function (v) { return Number(String(v).replace(/,/g, '')) || 0; }); }
 function vatResult(k) {
-  var x = vatSums(k, vatNumbers(k));
-  return [['Total', x.total], ['5%', x.less], ['VAT ' + x.rate + '%', x.vat], ['Payable Amount', x.payable]];
+  /* same rule as a bill: the entered amount includes VAT; take VAT out first, then 5% TDS */
+  function c(n) { return Math.round((n + Number.EPSILON) * 100) / 100; }
+  var total = vatNumbers(k).reduce(function (t, n) { return t + n; }, 0), rate = VAT[k][1];
+  var gross = c(total * 100 / (100 + rate)), vat = c(gross * rate / 100), pay = vatSums(k, [gross]).payable;
+  return [['Total bill (VAT included)', c(gross + vat)], ['VAT ' + rate + '% (separated first)', vat], ['Gross amount', gross],
+    ['TDS 5% of gross', c(gross + vat - pay)], ['Payable Amount', pay]];
 }
 function vatPage(menu) {
   $('app').innerHTML = menu + '<div class="hello"><h2>VAT Calculation</h2><button id="vat_xl">\u2b07 Download Excel</button></div><div class="vtabs">' + Object.keys(VAT).map(function (k) {
     return '<button data-tab="' + k + '" class="' + (k === vatTab ? 'on' : '') + '">' + VAT[k][0] + '</button>';
   }).join('') + '</div><div class="vats">' + [vatTab].map(function (k) {
     var inputs = '';
-    for (var i = 0; i < 10; i++) inputs += '<input inputmode="decimal" data-vat="' + k + '" data-i="' + i + '" placeholder="Main amount ' + (i + 1) + '" value="' + esc((vatRows[k] || [])[i] || '') + '">';
+    for (var i = 0; i < 10; i++) inputs += '<input inputmode="decimal" data-vat="' + k + '" data-i="' + i + '" placeholder="Bill amount ' + (i + 1) + '" value="' + esc((vatRows[k] || [])[i] || '') + '">';
     return '<div class="box">' + inputs + '<table data-sum="' + k + '"></table><button class="grey" data-clear="' + k + '">Clear</button></div>';
   }).join('') + '</div>';
   function show(k) {
     document.querySelector('[data-sum="' + k + '"]').innerHTML = vatResult(k).map(function (r, i) {
-      return '<tr' + (i === 3 ? ' class="pay"' : '') + '><td>' + r[0] + '</td><td>' + two(r[1]) + '</td></tr>';
+      return '<tr' + (r[0] === 'Payable Amount' ? ' class="pay"' : '') + '><td>' + r[0] + '</td><td>' + two(r[1]) + '</td></tr>';
     }).join('');
   }
   show(vatTab);
@@ -1473,8 +1477,8 @@ function vatPage(menu) {
   $('vat_xl').onclick = function () {
     var keys = [vatTab], table = [[]];
     keys.forEach(function (k) { table[0].push(VAT[k][0], ''); });
-    for (var i = 0; i < 10; i++) table.push([].concat.apply([], keys.map(function (k) { return ['Main amount', vatNumbers(k)[i] || '']; })));
-    for (var r = 0; r < 4; r++) table.push([].concat.apply([], keys.map(function (k) { var x = vatResult(k)[r]; return [x[0], Math.round(x[1] * 100) / 100]; })));
+    for (var i = 0; i < 10; i++) table.push([].concat.apply([], keys.map(function (k) { return ['Bill amount', vatNumbers(k)[i] || '']; })));
+    for (var r = 0; r < 5; r++) table.push([].concat.apply([], keys.map(function (k) { var x = vatResult(k)[r]; return [x[0], Math.round(x[1] * 100) / 100]; })));
     var a = document.createElement('a');
     a.href = URL.createObjectURL(xlsx(table)); a.download = VAT[vatTab][0] + ' ' + today() + '.xlsx';
     document.body.appendChild(a); a.click(); a.remove();
@@ -1578,13 +1582,13 @@ body.owner .ftabs button{background:#fff;color:#036862;border:2px solid #036862}
 body.owner .ftabs button.on{background:#036862;color:#fff}
 </style>
 <script>
-/* ---------- the factory's bill amount (without VAT): add VAT, cut 5% TDS ---------- */
+/* ---------- VAT first, then 5% TDS, from the factory's total bill ---------- */
 var RATES = { vat0: 'No VAT (0%)', novat75: 'VAT 7.5%', vat10: 'VAT 10%' };
 function r2(n) { return Math.round((n + Number.EPSILON) * 100) / 100; }
 function taka(n) { return money(r2(n)); }
-/* gross = the entered bill amount; total = gross + VAT; TDS = 5% of gross; pay = total - TDS (same as VAT Calculation) */
+/* total includes VAT. gross = total without VAT; TDS = 5% of gross; pay = total - TDS */
 function splitTotal(total, type) {
-  var rate = VAT[type][1], gross = r2(total), pay = vatSums(type, [gross]).payable, vat = r2(gross * rate / 100);
+  var rate = VAT[type][1], gross = r2(total * 100 / (100 + rate)), pay = vatSums(type, [gross]).payable, vat = r2(gross * rate / 100);
   return { total: r2(gross + vat), rate: rate, vat: vat, gross: gross, tds: r2(gross + vat - pay), pay: pay };
 }
 function billTax(b) {
@@ -1595,8 +1599,8 @@ function billTax(b) {
 }
 function taxTable(x) {
   function row(a, b, c) { return '<tr class="' + (c || '') + '"><td>' + a + '</td><td>' + taka(b) + '</td></tr>'; }
-  return '<table class="sum">' + row('Bill amount (without VAT)', x.gross) + row('VAT ' + x.rate + '% (added)', x.vat) +
-    row('Bill amount + VAT', x.total) + row('TDS 5% of bill amount', x.tds, 'tds') + row('Pay to supplier', x.pay, 'pay') + '</table>';
+  return '<table class="sum">' + row('Total bill (VAT included)', x.total) + row('VAT ' + x.rate + '% (separated first)', x.vat) +
+    row('Gross amount (TDS is inside this)', x.gross) + row('TDS 5% of gross', x.tds, 'tds') + row('Pay to supplier', x.pay, 'pay') + '</table>';
 }
 vatText = function (b) { var x = billTax(b); return x ? '<br><br><b>VAT and TDS</b>' + taxTable(x) : ''; };
 
@@ -1607,11 +1611,11 @@ editBill = function (b) {
   var old = billTax(b), d = $('dlg'); d.className = '';
   /* a bill saved without VAT, or a prefilled amount, is left as it is unless a VAT option is chosen */
   var type = old ? b.vatType : (b.id || b.amount) ? '' : 'vat0';
-  var total = old ? old.gross : b.amount;
+  var total = old ? old.total : b.amount;
   d.innerHTML = '<form id="bf"><h3>' + (b.id ? 'Edit bill' : 'New bill') + '</h3><label>Factory<select id="f">' +
     data.factories.map(function (f) { return '<option' + (f === b.factory ? ' selected' : '') + '>' + esc(f) + '</option>'; }).join('') + '</select></label>' +
     '<label>Supplier<input id="v" required value="' + esc(b.vendor) + '"></label><label>Bill number<input id="n" required value="' + esc(b.billNo) + '"></label>' +
-    '<label>Bill amount (Tk, without VAT)<input id="tt" type="number" step="0.01" min="0.01" required value="' + esc(total) + '"></label>' +
+    '<label>Total bill (Tk, VAT included)<input id="tt" type="number" step="0.01" min="0.01" required value="' + esc(total) + '"></label>' +
     '<label>VAT %<select id="vt">' + Object.keys(RATES).map(function (k) { return '<option value="' + k + '"' + (k === type ? ' selected' : '') + '>' + RATES[k] + '</option>'; }).join('') +
     '<option value=""' + (type ? '' : ' selected') + '>No TDS (save the total as it is)</option></select></label><div id="vsum"></div>' +
     '<label style="display:block"><input id="u" type="checkbox"' + (b.urgent ? ' checked' : '') + '>Very urgent</label><label>Note<textarea id="nt">' + esc(b.note) + '</textarea></label>' +
@@ -1625,7 +1629,7 @@ editBill = function (b) {
     ev.preventDefault(); $('sv').disabled = true; say('Saving...');
     var t = Number($('tt').value), k = $('vt').value, amount = t, mains = [];
     if (k) {
-      if (old && k === b.vatType && Math.abs(t - old.gross) < 0.005) { mains = mainList(b.mainAmounts); amount = old.pay; }
+      if (old && k === b.vatType && Math.abs(t - old.total) < 0.005) { mains = mainList(b.mainAmounts); amount = old.pay; }
       else { var x = splitTotal(t, k); mains = [x.gross]; amount = x.pay; }
     }
     call('saveBill', [token, { id: b.id, factory: $('f').value, vendor: $('v').value, billNo: $('n').value, amount: String(amount), vatType: k, mains: mains,
@@ -1720,7 +1724,7 @@ function tdsList() {
 function tdsSum(l, k) { return l.reduce(function (t, b) { return t + billTax(b)[k]; }, 0); }
 function tdsPage(menu) {
   var months = data.bills.map(function (b) { return b.createdAt.slice(0, 7); }).filter(function (m, i, a) { return a.indexOf(m) === i; }).sort().reverse();
-  $('app').innerHTML = menu + '<div class="hello"><div><h2>TDS Check</h2><div class="muted">VAT is added to the bill amount; TDS is 5% of the bill amount</div></div><button id="tds_xl">\u2b07 Download Excel</button></div>' +
+  $('app').innerHTML = menu + '<div class="hello"><div><h2>TDS Check</h2><div class="muted">VAT is separated first, then TDS is 5% of the gross amount</div></div><button id="tds_xl">\u2b07 Download Excel</button></div>' +
     '<input id="q" placeholder="Type bill number (or supplier)" value="' + esc(tdsQ) + '"><div id="hits"></div>' +
     '<select id="tm" style="width:auto"><option value="">All months</option>' + months.map(function (m) { return '<option' + (m === tdsMonth ? ' selected' : '') + '>' + m + '</option>'; }).join('') + '</select><div id="tot"></div>';
   function totals() {
@@ -1738,7 +1742,7 @@ function tdsPage(menu) {
     $('hits').innerHTML = q ? found.slice(0, 10).map(function (b) {
       var x = billTax(b);
       return '<div class="box"><b>Bill ' + esc(b.billNo) + '</b> \u00b7 ' + esc(b.vendor) + '<div class="muted">' + esc(b.factory) + ' \u00b7 ' + esc(b.status) + '</div>' +
-        (x ? taxTable(x) : '<p>VAT was not recorded for this bill (saved amount ' + money(b.amount) + '). If that is the bill amount without VAT, choose VAT % to see the figures. This is not saved.</p><select data-est="' + esc(b.id) + '"><option value="">Choose VAT %</option>' +
+        (x ? taxTable(x) : '<p>VAT was not recorded for this bill (saved amount ' + money(b.amount) + '). If that is the total bill, choose VAT % to see the figures. This is not saved.</p><select data-est="' + esc(b.id) + '"><option value="">Choose VAT %</option>' +
           Object.keys(RATES).map(function (k) { return '<option value="' + k + '">' + RATES[k] + '</option>'; }).join('') + '</select><div></div>') + '</div>';
     }).join('') || '<div class="box muted">No bill found.</div>' : '';
     each('[data-est]', function (s) { s.onchange = function () { s.nextSibling.innerHTML = s.value ? taxTable(splitTotal(find(s.getAttribute('data-est')).amount, s.value)) : ''; }; });
@@ -1747,7 +1751,7 @@ function tdsPage(menu) {
   $('tm').onchange = function () { tdsMonth = this.value; totals(); };
   $('tds_xl').onclick = function () {
     var a = document.createElement('a');
-    a.href = URL.createObjectURL(xlsx([['Factory', 'Supplier', 'Bill no', 'Entered on', 'Bill + VAT', 'VAT %', 'VAT', 'Bill amount', 'TDS 5%', 'Pay to supplier', 'Status']].concat(tdsList().map(function (b) {
+    a.href = URL.createObjectURL(xlsx([['Factory', 'Supplier', 'Bill no', 'Entered on', 'Total bill', 'VAT %', 'VAT', 'Gross', 'TDS 5%', 'Pay to supplier', 'Status']].concat(tdsList().map(function (b) {
       var x = billTax(b); return [b.factory, b.vendor, b.billNo, b.createdAt, x.total, x.rate, x.vat, x.gross, x.tds, x.pay, b.status];
     }))));
     a.download = 'TDS ' + (tdsMonth || today()) + '.xlsx'; document.body.appendChild(a); a.click(); a.remove();
