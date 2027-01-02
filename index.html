@@ -346,7 +346,7 @@ function list() {
 function shown() {
   var q = search.toLowerCase();
   return data.bills.filter(function (b) {
-    return (!month || b.createdAt.slice(0, 7) === month) && (!factory || b.factory === factory) && (!stf || (stf === 'Overdue' ? dueState(b) === 'late' : stf === 'Due soon' ? dueState(b) === 'soon' : b.status === stf)) && (!q || (b.vendor + ' ' + b.billNo).toLowerCase().indexOf(q) >= 0);
+    return (!month || b.createdAt.slice(0, 7) === month) && (!factory || b.factory === factory) && (!stf || (stf === 'Overdue' ? dueState(b) === 'late' : stf === 'Due soon' ? dueState(b) === 'soon' : stf === 'Audit' ? !!b.auditAt : b.status === stf)) && (!q || (b.vendor + ' ' + b.billNo).toLowerCase().indexOf(q) >= 0);
   }).sort(byTime);
 }
 function master() {
@@ -419,8 +419,8 @@ function master() {
     };
   }
   function save(list, name) {
-    var table = [['User ID', 'Factory', 'Supplier', 'Bill no', 'Amount (Tk)', 'Status', 'Very urgent', 'Note', 'Entered by', 'Entered on', 'Received on', 'Paid on', 'Scans', 'Scan links', 'Due date', 'Payment', 'Accounts', 'VAT type', 'Main amounts', 'Main total']].concat(list.map(function (b) {
-      return [b.enteredBy, b.factory, b.vendor, b.billNo, b.amount, b.status, b.urgent, b.note, b.enteredByName, b.createdAt, b.receivedAt, b.paidAt, b.files.length, (b.links || []).join(' '), b.dueDate, b.payType, accountsLabel(b), b.vatType ? VAT[b.vatType][0] : '', b.mainAmounts || '', b.vatType ? mainList(b.mainAmounts).reduce(function (t, n) { return t + n; }, 0) : ''];
+    var table = [['User ID', 'Factory', 'Supplier', 'Bill no', 'Amount (Tk)', 'Status', 'Very urgent', 'Note', 'Entered by', 'Entered on', 'Received on', 'Paid on', 'Scans', 'Scan links', 'Due date', 'Payment', 'Accounts', 'VAT type', 'Main amounts', 'Main total', 'Handed to Audit']].concat(list.map(function (b) {
+      return [b.enteredBy, b.factory, b.vendor, b.billNo, b.amount, b.status, b.urgent, b.note, b.enteredByName, b.createdAt, b.receivedAt, b.paidAt, b.files.length, (b.links || []).join(' '), b.dueDate, b.payType, accountsLabel(b), b.vatType ? VAT[b.vatType][0] : '', b.mainAmounts || '', b.vatType ? mainList(b.mainAmounts).reduce(function (t, n) { return t + n; }, 0) : '', b.auditAt || ''];
     }));
     var a = document.createElement('a');
     a.href = URL.createObjectURL(xlsx(table)); a.download = name + ' ' + today() + '.xlsx';
@@ -2407,3 +2407,46 @@ new MutationObserver(addSortBox).observe($('app'), { childList: true, subtree: t
 addSortBox();
 </script>
 <style>.sortby{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin:8px 0}.sortby select{width:auto;margin:0}</style>
+<script>
+/* Received bills can be handed over to Audit (owner only) */
+function sendAudit(ids, on, button, done) {
+  if (!data.me.audit) return say('Install the new Code.gs first, then deploy a new version.');
+  if (!confirm(on ? 'Hand over ' + ids.length + ' bill(s) to Audit?' : 'Undo the Audit handover?')) return;
+  button.disabled = true; say('Saving...');
+  call('setAudit', [token, ids, on], function (n) { done(); load(); say(on ? n + ' bill(s) handed over to Audit.' : 'Audit handover undone.'); }, function () { button.disabled = false; });
+}
+var viewBeforeAudit = view;
+view = function (id) {
+  viewBeforeAudit(id);
+  var b = find(id), d = $('dlg');
+  if (b.auditAt) d.querySelector('.topbar').insertAdjacentHTML('afterend', '<p><span class="tag audit">WITH AUDIT</span> Handed over on ' + esc(b.auditAt) + '</p>');
+  if (data.me.role !== 'owner' || (b.status !== 'Received' && b.status !== 'Paid')) return;
+  $('cl').insertAdjacentHTML('beforebegin', '<button type="button" id="aud">' + (b.auditAt ? 'Undo Audit' : 'Hand over to Audit') + '</button>');
+  $('aud').onclick = function () { sendAudit([id], !b.auditAt, this, function () { d.close(); }); };
+};
+/* Audit tag on bill lists, the "With Audit" filter, and handover of ticked bills */
+function addAudit() {
+  if (!data) return;
+  Array.prototype.forEach.call($('app').querySelectorAll('table [data-open]:not([data-aud])'), function (x) {
+    x.setAttribute('data-aud', '1');
+    var b = find(x.getAttribute('data-open'));
+    if (b && b.auditAt) x.insertAdjacentHTML('afterend', ' <span class="tag audit">WITH AUDIT ' + esc(b.auditAt.slice(0, 10)) + '</span>');
+  });
+  var filter = $('stf');
+  if (filter && !filter.querySelector('[value="Audit"]')) {
+    filter.insertAdjacentHTML('beforeend', '<option value="Audit">With Audit</option>');
+    if (stf === 'Audit') filter.value = 'Audit';
+  }
+  if (data.me.role === 'owner' && $('mr') && !$('audm')) {
+    $('mr').parentNode.insertAdjacentHTML('beforeend', '<button type="button" id="audm">Hand over to Audit</button>');
+    $('audm').onclick = function () {
+      var ids = data.bills.filter(function (b) { return picked[b.id] && !b.auditAt && (b.status === 'Received' || b.status === 'Paid'); }).map(function (b) { return b.id; });
+      if (!ids.length) return say('Tick received bills first.');
+      sendAudit(ids, true, this, function () { picked = {}; });
+    };
+  }
+}
+new MutationObserver(addAudit).observe($('app'), { childList: true, subtree: true });
+addAudit();
+</script>
+<style>.tag.audit{background:#e0e7ff;color:#3730a3;white-space:nowrap}#audm,#aud{background:#4338ca;color:#fff}</style>
