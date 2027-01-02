@@ -2208,3 +2208,53 @@ body.owner .bul .tick{display:flex;gap:10px;align-items:flex-start;width:100%;ba
 body.owner .bul .tick:hover i{background:#d5efeb}
 body.owner .bul .tick.done{color:#94a3b8;text-decoration:line-through}.bul .done i{background:#036862;color:#fff}
 </style>
+<style>
+.tb-head{cursor:move;user-select:none;touch-action:none}
+body.owner #tb-dock{display:none;margin-left:auto;margin-right:6px}
+body.owner #todobar.float{top:auto;right:auto;bottom:auto;width:min(290px,88vw);max-height:70vh;transform:none;border:1px solid #cbd5e1;border-radius:14px;box-shadow:0 14px 40px #0004;transition:none}
+body.owner #todobar.float #tb-dock{display:inline-block}
+@media (min-width:1300px){body.todo-float.todo-dock{padding-right:0}body.todo-float.todo-dock header{margin-right:0}}
+@media (max-width:1299px){body.owner #todobar.float:not(.open){display:none}}
+</style>
+<script>
+/* Drag the Todo bar by its title; the place is remembered on this device */
+var drawBeforeMove = render;
+render = function () {
+  drawBeforeMove.apply(this, arguments);
+  var bar = $('todobar');
+  if (!bar) return document.body.classList.remove('todo-float');
+  if (bar.getAttribute('data-move')) return;
+  bar.setAttribute('data-move', '1');
+  var head = bar.querySelector('.tb-head'), spot = null;
+  $('tb-close').insertAdjacentHTML('beforebegin', '<button id="tb-dock" title="Put back on the right">\u21e5 Dock</button>');
+  function place(x, y) {
+    /* keep the title reachable on the screen */
+    var w = bar.offsetWidth || Math.min(290, window.innerWidth * 0.88);
+    spot = { x: Math.max(0, Math.min(x, window.innerWidth - w)), y: Math.max(0, Math.min(y, window.innerHeight - 60)) };
+    bar.style.left = spot.x + 'px'; bar.style.top = spot.y + 'px';
+  }
+  function float(x, y) { bar.classList.add('float'); document.body.classList.add('todo-float'); place(x, y); }
+  function dock() {
+    bar.classList.remove('float'); document.body.classList.remove('todo-float');
+    bar.style.left = bar.style.top = ''; spot = null;
+    try { localStorage.removeItem('todoSpot'); } catch (e) {}
+  }
+  head.onpointerdown = function (e) {
+    if (e.target.closest('button')) return;
+    var r = bar.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top, x0 = e.clientX, y0 = e.clientY;
+    head.setPointerCapture(e.pointerId);
+    head.onpointermove = function (m) {
+      if (!spot && Math.abs(m.clientX - x0) + Math.abs(m.clientY - y0) < 6) return;
+      float(m.clientX - dx, m.clientY - dy);
+    };
+    head.onpointerup = head.onpointercancel = function () {
+      head.onpointermove = head.onpointerup = head.onpointercancel = null;
+      try { if (spot) localStorage.setItem('todoSpot', JSON.stringify(spot)); } catch (e) {}
+    };
+  };
+  $('tb-dock').onclick = dock;
+  window.addEventListener('resize', function () { if (spot && bar.isConnected) place(spot.x, spot.y); });
+  try { var saved = JSON.parse(localStorage.getItem('todoSpot') || 'null'); if (saved) float(saved.x, saved.y); } catch (e) {}
+};
+if (data) render();
+</script>
