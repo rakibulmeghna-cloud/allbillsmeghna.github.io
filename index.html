@@ -2116,12 +2116,21 @@ function drawDashTasks() {
   if (!box) return;
   if (!tasks) { box.innerHTML = '<p class="muted">' + esc(taskError || 'Loading tasks...') + '</p>'; return; }
   var open = tasks.filter(function (t) { return !t.done; }).sort(function (a, b) { return (a.due || '9999').localeCompare(b.due || '9999'); });
-  box.innerHTML = (taskError ? '<p class="muted">' + esc(taskError) + '</p>' : '') + (open.length ? '<table class="sum">' + open.map(function (t) {
-    return '<tr><td><b>' + esc(t.name) + '</b>' + (t.due && t.due < today() ? ' <span class="tag soon">LATE</span>' : '') + (t.due ? '<div class="muted">Finish by ' + esc(t.due) + '</div>' : '') + '</td><td><select data-dstage="' + esc(t.id) + '" style="width:auto;margin:0">' +
-      STAGES.map(function (x) { return '<option' + (x === t.stage ? ' selected' : '') + '>' + x + '</option>'; }).join('') + '</select></td></tr>';
-  }).join('') + '</table>' : '<p class="muted">No open tasks.</p>') + '<p><a href="#" id="dtall">' + (open.length ? 'Open Todo tab (' + open.length + ' open)' : 'Add a task on the Todo tab') + ' \u2192</a></p>';
-  each('[data-dstage]', function (x) { x.onchange = function () { taskCall('updateTask', [x.getAttribute('data-dstage'), { stage: x.value }]); }; });
-  $('dtall').onclick = function (e) { e.preventDefault(); go('todo'); };
+  var done = tasks.filter(function (t) { return t.done; }).slice(-5).reverse();
+  function item(t) {
+    return '<li><button class="tick' + (t.done ? ' done' : '') + '" data-tick="' + esc(t.id) + '" title="' + (t.done ? 'Click to open again' : 'Click when done') + '"><i>' + (t.done ? '\u2713' : '') + '</i><span>' + esc(t.name) +
+      (!t.done && t.due && t.due < today() ? ' <span class="tag soon">LATE</span>' : '') + '</span></button></li>';
+  }
+  box.innerHTML = (taskError ? '<p class="muted">' + esc(taskError) + '</p>' : '') + (open.length ? '<ul class="bul">' + open.map(item).join('') + '</ul>' : '<p class="muted">No open tasks.</p>') +
+    (done.length ? '<ul class="bul">' + done.map(item).join('') + '</ul>' : '') + '<p><a href="#" id="dtall">+ Add task</a></p>';
+  each('[data-tick]', function (x) {
+    x.onclick = function () {
+      var id = x.getAttribute('data-tick'), t = tasks.filter(function (t) { return t.id === id; })[0];
+      x.disabled = true;
+      taskCall('updateTask', [id, { done: !t.done }]);
+    };
+  });
+  $('dtall').onclick = function (e) { e.preventDefault(); if ($('todobar')) $('todobar').classList.remove('open'); go('todo'); };
 }
 if (data) render();
 </script>
@@ -2191,4 +2200,11 @@ if (data) render();
   body.owner #tb-close{display:inline-block}
   #todobtn{display:block;position:fixed;right:14px;bottom:14px;z-index:19;border-radius:999px;padding:12px 18px;background:#036862;color:#fff;border:0;box-shadow:0 6px 18px #0005}
 }
+</style>
+<style>
+.bul{list-style:none;margin:0;padding:0}
+body.owner .bul .tick{display:flex;gap:10px;align-items:flex-start;width:100%;background:none;border:0;padding:8px 2px;text-align:left;color:#0f172a;font-weight:500}
+.bul i{flex:0 0 18px;height:18px;border:2px solid #036862;border-radius:50%;font-style:normal;font-size:12px;line-height:14px;text-align:center}
+body.owner .bul .tick:hover i{background:#d5efeb}
+body.owner .bul .tick.done{color:#94a3b8;text-decoration:line-through}.bul .done i{background:#036862;color:#fff}
 </style>
