@@ -2240,7 +2240,7 @@ render = function () {
     try { localStorage.removeItem('todoSpot'); } catch (e) {}
   }
   head.onpointerdown = function (e) {
-    if (e.target.closest('button')) return;
+    if (e.target.closest('button') || bar.classList.contains('pinned')) return;
     var r = bar.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top, x0 = e.clientX, y0 = e.clientY;
     head.setPointerCapture(e.pointerId);
     head.onpointermove = function (m) {
@@ -2256,5 +2256,65 @@ render = function () {
   window.addEventListener('resize', function () { if (spot && bar.isConnected) place(spot.x, spot.y); });
   try { var saved = JSON.parse(localStorage.getItem('todoSpot') || 'null'); if (saved) float(saved.x, saved.y); } catch (e) {}
 };
+if (data) render();
+</script>
+<style>
+body.owner #tb-pin,body.owner #tb-pop{padding:4px 8px;font-size:13px;margin-left:4px;background:#eef2f6;color:#334155;border:0}
+body.owner #tb-pin.on{background:#036862;color:#fff}
+body.owner #tb-dock{padding:4px 8px;font-size:13px}
+.tb-head b{margin-right:auto}.tb-head{flex-wrap:wrap}
+#todobar.pinned .tb-head{cursor:default}
+body.owner #todobar.pinned #tb-close,body.owner #todobar.pinned #tb-dock{display:none}
+@media (max-width:1299px){
+  body.owner #todobar.pinned.float{display:block}
+  body.owner #todobar.pinned:not(.float){transform:none;top:auto;right:10px;bottom:10px;width:min(280px,80vw);max-height:38vh;border:1px solid #cbd5e1;border-radius:14px}
+  body.todo-pinned #todobtn{display:none}
+  body.todo-pinned main{padding-bottom:40vh}
+}
+</style>
+<script>
+/* Pin: Todo stays on every page and screen size. Pop out: a window that stays above other windows. */
+var pop = null;
+var drawBeforePin = render;
+render = function () {
+  drawBeforePin.apply(this, arguments);
+  var bar = $('todobar');
+  if (!bar) { document.body.classList.remove('todo-pinned'); if (pop) pop.close(); return; }
+  if ($('tb-pin')) return;
+  $('tb-close').insertAdjacentHTML('beforebegin', '<button id="tb-pin">\ud83d\udccc Pin</button>' + (window.documentPictureInPicture ? '<button id="tb-pop" title="Keep above other windows">\u29c9 Pop out</button>' : ''));
+  function pin(on) {
+    bar.classList.toggle('pinned', on); document.body.classList.toggle('todo-pinned', on);
+    $('tb-pin').classList.toggle('on', on); $('tb-pin').textContent = '\ud83d\udccc ' + (on ? 'Pinned' : 'Pin');
+    try { localStorage.setItem('todoPin', on ? '1' : ''); } catch (e) {}
+  }
+  $('tb-pin').onclick = function () { var on = !bar.classList.contains('pinned'); pin(on); if (!on) bar.classList.add('open'); };
+  var saved = '';
+  try { saved = localStorage.getItem('todoPin'); } catch (e) {}
+  if (saved) pin(true);
+  if ($('tb-pop')) $('tb-pop').onclick = function () {
+    if (pop) return pop.focus();
+    window.documentPictureInPicture.requestWindow({ width: 300, height: 420 }).then(function (w) {
+      pop = w;
+      each('style', function (x) { w.document.head.appendChild(x.cloneNode(true)); });
+      w.document.body.className = 'owner';
+      w.document.body.style.cssText = 'margin:0;padding:12px;background:#fff';
+      w.document.body.onclick = function (e) {
+        var t = e.target.closest('[data-tick], #dtall');
+        if (!t) return;
+        e.preventDefault();
+        var real = t.id ? $('dtall') : document.querySelector('[data-tick="' + t.getAttribute('data-tick') + '"]');
+        if (t.id) window.focus();
+        if (real) real.click();
+      };
+      w.addEventListener('pagehide', function () { pop = null; });
+      mirror();
+    }, function () { say('This browser could not open the small window.'); });
+  };
+};
+function mirror() { if (pop && $('dtl')) pop.document.body.innerHTML = '<b>\u2705 Todo</b><div id="dtl">' + $('dtl').innerHTML + '</div>'; }
+var drawListBeforePop = drawDashTasks;
+drawDashTasks = function () { drawListBeforePop(); mirror(); };
+var loginBeforePop = showLogin;
+showLogin = function () { if (pop) pop.close(); document.body.classList.remove('todo-pinned'); loginBeforePop(); };
 if (data) render();
 </script>
