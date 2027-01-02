@@ -7,7 +7,7 @@ var API_URL = 'https://script.google.com/macros/s/AKfycbwZjCKcnplFP4piHIyGoQC2y8
   meta.name = 'viewport';
   meta.content = 'width=device-width, initial-scale=1';
   document.head.appendChild(meta);
-  document.title = 'Factory Bills';
+  document.title = 'Meghna Bills';
 
   // Stand-in for google.script.run, so the page code stays unchanged
   function runner(ok, fail) {

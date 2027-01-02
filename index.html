@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>Meghna Bills</title><link rel="icon" href="favicon.ico" sizes="48x48"><link rel="icon" type="image/png" sizes="192x192" href="favicon.png"><link rel="apple-touch-icon" href="apple-touch-icon.png"><base target="_top">
+<html><head><meta charset="utf-8"><title>Meghna Bills</title><link rel="preconnect" href="https://script.google.com" crossorigin><link rel="preconnect" href="https://script.googleusercontent.com" crossorigin><link rel="icon" href="favicon.ico" sizes="48x48"><link rel="icon" type="image/png" sizes="192x192" href="favicon.png"><link rel="apple-touch-icon" href="apple-touch-icon.png"><base target="_top">
 <style>
 *{box-sizing:border-box}
 body{margin:0;font:15px system-ui,sans-serif;background:#f3f4f6;color:#111827}
@@ -682,7 +682,14 @@ function scanBox() {
   });
 }
 if (token) load(); else showLogin();
-setInterval(function () { if (token && data && mode !== 'vat' && mode !== 'todo' && !($('box') && $('box').innerHTML) && !$('dlg').open && document.activeElement.id !== 'q') load(); }, 120000);
+/* refresh every 2 minutes, but not while the tab is hidden or someone is typing */
+var lastRefresh = Date.now();
+function autoRefresh() {
+  if (document.hidden || Date.now() - lastRefresh < 110000) return;
+  if (token && data && mode !== 'vat' && mode !== 'todo' && !($('box') && $('box').innerHTML) && !$('dlg').open && document.activeElement.id !== 'q') { lastRefresh = Date.now(); load(); }
+}
+setInterval(autoRefresh, 120000);
+document.addEventListener('visibilitychange', autoRefresh);
 </script><script>
 /* Accounts dashboard and advance entry. Replaces the old accountsPage(). */
 function isAdvance(b) { return /^ADVANCE(:|$)/.test(b.note); }
