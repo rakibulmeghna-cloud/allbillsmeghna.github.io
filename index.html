@@ -1855,7 +1855,7 @@ staffPage = function () {
     button.disabled = true; say('Saving...');
     call('sendToAccounts', [token, c.map(function (b) { return b.id; })], function (n) {
       picked = {}; load();
-      if (n < c.length) alert(n + ' sent. ' + (c.length - n) + ' not sent: an advance with the same supplier and amount may be open. Ask the owner to approve it.');
+      if (n < c.length) alert(n + ' sent. ' + (c.length - n) + ' not sent: an advance with the same supplier and amount is open. Match it under Advance cheques.');
       else say(n + ' bills sent to Accounts.');
     }, function () { button.disabled = false; });
   };
@@ -2127,4 +2127,37 @@ view = function (id) {
     }).join('') + '</details>';
   }, function () { box.textContent = 'Edit history needs the new Code.gs.'; });
 };
+</script>
+<script>
+/* Advance cheques: Sabbir and the owner enter them and match submitted bills. Sabbir cannot edit. */
+var staffBeforeMatch = staffPage;
+staffPage = function () {
+  staffBeforeMatch();
+  if (!data.me.canPay) return;
+  var open = advances().filter(function (x) { return x.left > 0; });
+  $('q').insertAdjacentHTML('beforebegin', '<div class="box"><h3>Advance cheques (' + open.length + ' open)</h3><button id="chq">+ Advance cheque</button>' +
+    open.map(function (x, i) {
+      var bills = openBills().filter(function (b) { return cleanName(b.vendor) === cleanName(x.a.vendor); });
+      return '<div style="border-top:1px solid #e2e8f0;margin-top:12px;padding-top:10px"><b>' + esc(x.a.vendor) + '</b> \u00b7 ' + money(x.left) + ' open<div class="muted">Cheque ' + esc(x.a.billNo) + ' \u00b7 ' + esc(x.a.factory) + '</div>' +
+        (bills.length ? '<table class="sum">' + bills.map(function (b) {
+          return '<tr><td>Bill ' + esc(b.billNo) + ' \u00b7 ' + money(b.amount) + (Math.abs(b.amount - x.left) < 0.01 ? ' <span class="tag st-Paid">Same amount</span>' : '') + '<div class="muted">' + esc(b.factory) + '</div></td><td><button data-match="' + i + '" data-bill="' + esc(b.id) + '">Match</button></td></tr>';
+        }).join('') + '</table>' : '<p class="muted">Submit the bill with + New bill, then match it here.</p>') + '</div>';
+    }).join('') + '</div>');
+  $('chq').onclick = advanceForm;
+  each('[data-match]', function (x) { x.onclick = function () { doLink(open[Number(x.getAttribute('data-match'))], x.getAttribute('data-bill'), x); }; });
+};
+var advanceBeforeButton = advancePage;
+advancePage = function () {
+  advanceBeforeButton();
+  var box = $('app').querySelector('#advbox');
+  box.insertAdjacentHTML('afterbegin', '<p><button id="chq">+ Advance cheque</button></p>');
+  $('chq').onclick = advanceForm;
+};
+/* users who submit and match have no Edit button */
+var viewBeforeNoEdit = view;
+view = function (id) {
+  viewBeforeNoEdit(id);
+  if (data.me.canPay && data.me.role !== 'owner' && $('ed')) $('ed').remove();
+};
+if (data) render();
 </script>
