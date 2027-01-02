@@ -1213,15 +1213,23 @@ function suppliersPage(menu) {
   $('app').innerHTML = menu + '<div class="box"><h3>Waiting for your approval (' + data.pendingSuppliers.length + ')</h3>' +
     (data.pendingSuppliers.length ? head + data.pendingSuppliers.map(function (p) {
       return row(p.name, '<div class="muted">' + esc(p.by) + ' \u00b7 ' + esc(p.factory) + ' \u00b7 ' + esc(p.date) + '</div>',
-        '<button data-ok="' + esc(p.name) + '">Approve</button> <button class="grey" data-fix="' + esc(p.name) + '">Wrong name</button>');
+        '<button data-ok="' + esc(p.name) + '">Approve</button> <button class="grey" data-fix="' + esc(p.name) + '">Wrong name</button> <button class="red" data-del="' + esc(p.name) + '">Delete</button>');
     }).join('') + '</tbody></table></div>' : '<p class="muted">Nothing waiting.</p>') + '</div>' +
     '<div class="box"><h3>Supplier list (' + approved.length + ')</h3><button class="grey" id="su_xl">\u2b07 Download Excel</button>' + head +
-    approved.map(function (n) { return row(n, '', '<button class="grey" data-fix="' + esc(n) + '">Correct name</button>'); }).join('') + '</tbody></table></div></div>';
+    approved.map(function (n) { return row(n, '', '<button class="grey" data-fix="' + esc(n) + '">Correct name</button> <button class="red" data-del="' + esc(n) + '">Delete</button>'); }).join('') + '</tbody></table></div></div>';
   function send(button, name, newName) {
     button.disabled = true; say('Saving...');
     call('decideSupplier', [token, name, newName], function () { if ($('dlg').open) $('dlg').close(); load(); say('Supplier saved.'); }, function () { button.disabled = false; });
   }
   each('[data-ok]', function (x) { x.onclick = function () { send(x, x.getAttribute('data-ok'), ''); }; });
+  each('[data-del]', function (x) {
+    x.onclick = function () {
+      var name = x.getAttribute('data-del'), n = info(name).count;
+      if (!confirm('Delete supplier "' + name + '" from the list?' + (n ? '\nIts ' + n + ' bill(s) will NOT be deleted.' : ''))) return;
+      x.disabled = true; say('Deleting...');
+      call('deleteSupplier', [token, name], function () { load(); say('Supplier deleted.'); }, function () { x.disabled = false; });
+    };
+  });
   each('[data-fix]', function (x) {
     x.onclick = function () {
       var name = x.getAttribute('data-fix'), d = $('dlg'); d.className = '';
