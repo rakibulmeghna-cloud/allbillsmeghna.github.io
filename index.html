@@ -2335,3 +2335,44 @@ view = function (id) {
   if (data.me.role !== 'owner' && $('ed')) $('ed').remove();
 };
 </script>
+<style>
+.topbar{position:sticky;top:-1px;z-index:5;background:#fff;padding:8px 0;border-bottom:1px solid #e2e8f0;margin-bottom:8px}
+.actbar{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.actbar button{margin:0;width:100%;height:100%;min-height:44px;padding:8px 6px}
+.actbar #cl:nth-child(3n+1){grid-column:1/-1}
+.topbar input{margin:8px 0 0}
+#dlg.wide .topbar .row{margin:0}
+#dlg.wide .topbar #errs:empty{display:none}
+</style>
+<script>
+/* Buttons sit at the top of the bill frame and of Add many bills */
+var viewBeforeTopBar = view;
+view = function (id) {
+  viewBeforeTopBar(id);
+  var d = $('dlg'), head = d.querySelector('h3'), bar = document.createElement('div'), grid = document.createElement('div');
+  bar.className = 'topbar'; grid.className = 'actbar';
+  var old = [];
+  ['[data-st="Received"]', '[data-st="Paid"]', '#toac', '[data-st="Pending"]', '[data-st="Deleted"]', '#ed', '#cl'].forEach(function (s) {
+    var b = d.querySelector(s);
+    if (!b) return;
+    old.push(b.parentNode); grid.appendChild(b);
+  });
+  bar.appendChild(grid);
+  if ($('rm')) bar.appendChild($('rm'));
+  head.parentNode.insertBefore(bar, head.nextSibling);
+  old.forEach(function (row) {
+    if (row.children.length || !row.parentNode) return;
+    if (row.nextElementSibling && row.nextElementSibling.tagName === 'BR') row.nextElementSibling.remove();
+    row.remove();
+  });
+  d.scrollTop = 0;
+};
+var bulkBeforeTopBar = bulk;
+bulk = function () {
+  bulkBeforeTopBar();
+  var d = $('dlg'), bar = document.createElement('div'), table = d.querySelector('.grid');
+  bar.className = 'topbar';
+  [$('bs').parentNode, $('bsum'), $('errs')].forEach(function (n) { bar.appendChild(n); });
+  d.insertBefore(bar, d.querySelector('h3').nextSibling);
+};
+</script>
